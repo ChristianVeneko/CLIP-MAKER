@@ -8,11 +8,14 @@ export function defaultReelSettings(cfg: ReelsConfig): ReelSettings {
     voice: cfg.default_voice,
     caption_style: "mozi",
     model_tier: "powerful",
-    background: cfg.pexels_key_present ? "stock" : "gradient",
+    background: "web",
     clips: [],
     music: null,
   };
 }
+
+export const WEB_SOURCES_HINT =
+  "Busca en YouTube momentos reales de cada idea y fotos en Wikimedia Commons (si falta algo, usa Pexels o un degradado). Los videos de YouTube tienen derechos de autor: úsalos para ti; si los publicas pueden silenciarlos o retirarlos.";
 
 export const NO_PEXELS_MESSAGE =
   "Sin PEXELS_API_KEY no hay videos de stock: usa tus propios clips o un fondo generado (degradado o color sólido).";

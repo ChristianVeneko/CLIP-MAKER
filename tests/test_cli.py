@@ -79,9 +79,9 @@ def test_reels_subcommand_defaults_and_flags(monkeypatch):
 
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
     o = reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio"]))
-    assert (o.count, o.language, o.background, o.caption_style) == (3, "es", "gradient", "mozi")
+    assert (o.count, o.language, o.background, o.caption_style) == (3, "es", "web", "mozi")
     monkeypatch.setenv("PEXELS_API_KEY", "k")
-    assert reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio"])).background == "stock"
+    assert reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio"])).background == "web"
 
 
 def test_reels_clip_and_music_files_are_checked(tmp_path):

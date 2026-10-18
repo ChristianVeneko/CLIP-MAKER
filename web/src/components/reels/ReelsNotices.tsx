@@ -25,7 +25,7 @@ export function ReelsNotices({ openaiKeyPresent, pexelsKeyPresent, onConfigureKe
           <span aria-hidden>ℹ</span>
           <div>
             <strong>Modo sin Pexels.</strong> No hay <code>PEXELS_API_KEY</code>, así que no se buscan videos de stock.
-            Puedes subir tus propios clips o usar un fondo generado (degradado o color sólido). Añade la clave a tu
+            Puedes usar «Internet» (YouTube + fotos), subir tus propios clips o usar un fondo generado. Añade la clave a tu
             entorno o a <code>.env</code> y reinicia para activar los videos de stock.
           </div>
         </div>

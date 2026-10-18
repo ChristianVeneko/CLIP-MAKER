@@ -7,7 +7,7 @@ const cfg: ReelsConfig = {
   pexels_key_present: true,
   voices: ["coral", "nova"],
   default_voice: "coral",
-  backgrounds: ["stock", "uploads", "solid", "gradient"],
+  backgrounds: ["web", "stock", "uploads", "solid", "gradient"],
   max_count: 10,
   topic_min: 3,
   topic_max: 200,
@@ -20,9 +20,11 @@ const cfg: ReelsConfig = {
 const ready = { ...defaultReelSettings(cfg), topic: "datos del espacio" };
 
 describe("defaultReelSettings", () => {
-  it("uses Pexels only when its key is present", () => {
-    expect(defaultReelSettings(cfg).background).toBe("stock");
-    expect(defaultReelSettings({ ...cfg, pexels_key_present: false }).background).toBe("gradient");
+  it("defaults to real web footage, which needs no Pexels key", () => {
+    expect(defaultReelSettings(cfg).background).toBe("web");
+    expect(defaultReelSettings({ ...cfg, pexels_key_present: false }).background).toBe("web");
+    expect(reelBlocker({ ...defaultReelSettings({ ...cfg, pexels_key_present: false }), topic: "datos del espacio" },
+      { ...cfg, pexels_key_present: false })).toBeNull();
     expect(defaultReelSettings(cfg)).toMatchObject({ count: 3, language: "es", voice: "coral", caption_style: "mozi" });
   });
 });
@@ -41,7 +43,7 @@ describe("reelBlocker", () => {
     expect(reelBlocker({ ...ready, count: 11 }, cfg)).toMatch(/1 y 10/);
   });
   it("explains the degraded mode without Pexels", () => {
-    expect(reelBlocker(ready, { ...cfg, pexels_key_present: false })).toMatch(/PEXELS_API_KEY/);
+    expect(reelBlocker({ ...ready, background: "stock" }, { ...cfg, pexels_key_present: false })).toMatch(/PEXELS_API_KEY/);
     expect(reelBlocker({ ...ready, background: "gradient" }, { ...cfg, pexels_key_present: false })).toBeNull();
   });
   it("needs at least one clip for the uploads background", () => {
@@ -62,7 +64,7 @@ describe("buildCreateReelsBody", () => {
       voice: "coral",
       caption_style: "mozi",
       model_tier: "powerful",
-      background: "stock",
+      background: "web",
       clip_upload_ids: [],
       music_upload_id: "def",
     });

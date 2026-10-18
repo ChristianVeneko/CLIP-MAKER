@@ -1,5 +1,6 @@
 import type { AppConfig, ReelSettings, ReelsConfig } from "../../api/types";
 import { VOICE_LABELS, languageLabel } from "../../lib/labels";
+import { WEB_SOURCES_HINT } from "../../lib/reels";
 import { CaptionGallery } from "../settings/CaptionGallery";
 import { Field } from "../settings/Field";
 import { Segmented } from "../settings/Segmented";
@@ -82,7 +83,7 @@ export function ReelsForm({ config, reels, settings, clips, music, onChange, onA
             ]}
           />
         </Field>
-        <Field label="Fondo" wide>
+        <Field label="Fondo" wide hint={settings.background === "web" ? WEB_SOURCES_HINT : undefined}>
           <BackgroundPicker
             value={settings.background}
             options={reels.backgrounds}

@@ -182,7 +182,7 @@ export interface Job extends JobSummary {
   options: { aspect_ratio: AspectRatio; caption_style: string };
 }
 
-export type ReelBackground = "stock" | "uploads" | "solid" | "gradient";
+export type ReelBackground = "web" | "stock" | "uploads" | "solid" | "gradient";
 
 export interface ReelsConfig {
   openai_key_present: boolean;

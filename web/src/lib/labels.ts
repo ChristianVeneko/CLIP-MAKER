@@ -31,6 +31,7 @@ export const STAGE_LABELS: Record<StageId, string> = {
 };
 
 export const BACKGROUND_LABELS: Record<string, { label: string; sub: string }> = {
+  web: { label: "Internet", sub: "YouTube + fotos reales" },
   stock: { label: "Videos de stock", sub: "Pexels, según cada idea" },
   uploads: { label: "Mis clips", sub: "Sube tus propios videos" },
   gradient: { label: "Degradado", sub: "Fondo generado" },

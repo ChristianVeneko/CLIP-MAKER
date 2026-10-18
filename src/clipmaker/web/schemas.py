@@ -114,7 +114,7 @@ class CreateReelRequest(BaseModel):
     voice: str = "coral"
     caption_style: str = "mozi"
     model_tier: ModelTier = "powerful"
-    background: Literal["stock", "uploads", "solid", "gradient"] = "gradient"
+    background: Literal["web", "stock", "uploads", "solid", "gradient"] = "gradient"
     clip_upload_ids: list[str] = Field(default_factory=list, max_length=MAX_REEL_CLIPS)
     music_upload_id: str | None = None
 

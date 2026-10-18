@@ -45,7 +45,7 @@ def test_reels_config_reports_keys_and_limits(tmp_path):
     cfg = make_client(tmp_path, pexels=False)[0].get("/api/reels/config").json()
     assert cfg["openai_key_present"] is True and cfg["pexels_key_present"] is False
     assert "coral" in cfg["voices"] and cfg["default_voice"] in cfg["voices"]
-    assert cfg["backgrounds"] == ["stock", "uploads", "solid", "gradient"]
+    assert cfg["backgrounds"] == ["web", "stock", "uploads", "solid", "gradient"]
     assert cfg["max_count"] == 10 and cfg["topic_max"] == 200
     assert "PEXELS" not in str(cfg.values())  # flags only, never key material
 
@@ -98,6 +98,7 @@ def test_create_reels_requires_openai_and_pexels_for_stock(tmp_path):
     r = no_px.post("/api/reels", json={"topic": "datos del espacio", "background": "stock"})
     assert r.status_code == 422 and "PEXELS_API_KEY" in r.json()["detail"]
     assert no_px.post("/api/reels", json={"topic": "datos del espacio", "background": "gradient"}).status_code == 200
+    assert no_px.post("/api/reels", json={"topic": "datos del espacio", "background": "web"}).status_code == 200
 
 
 def test_reel_uploads_feed_the_job_options(tmp_path):

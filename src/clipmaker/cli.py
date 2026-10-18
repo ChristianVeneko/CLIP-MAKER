@@ -72,15 +72,14 @@ def options_from_args(args: argparse.Namespace) -> JobOptions:
 
 
 def reel_options_from_args(args: argparse.Namespace):
-    """Validated reel options; the background defaults to Pexels when PEXELS_API_KEY is set."""
+    """Validated reel options; the background defaults to real web footage (or your clips when given)."""
     from .reels.batch import ReelOptions
-    from .reels.stock import pexels_key
 
     clips = [str(p) for p in (args.clip or [])]
     for path in [*clips, *([str(args.music)] if args.music else [])]:
         if not Path(path).is_file():
             raise FileNotFoundError(f"file not found: {path}")
-    background = args.background or ("uploads" if clips else "stock" if pexels_key() else "gradient")
+    background = args.background or ("uploads" if clips else "web")
     try:
         return ReelOptions(
             topic=args.topic, count=args.count, language=args.language, voice=args.voice,
@@ -161,8 +160,8 @@ def build_parser() -> argparse.ArgumentParser:
     re_.add_argument("--caption-style", choices=sorted([*PRESETS, *ALIASES, "none"]), default="mozi")
     re_.add_argument("--model-tier", choices=["powerful", "light"], default="powerful", help="script model tier")
     re_.add_argument("--background", choices=BACKGROUNDS,
-                     help="stock = Pexels (needs PEXELS_API_KEY); default: stock if the key is set, "
-                     "uploads if --clip is given, otherwise gradient")  # fmt: skip
+                     help="web = YouTube clips + Wikimedia Commons photos; stock = Pexels (needs PEXELS_API_KEY); "
+                     "default: uploads if --clip is given, otherwise web")  # fmt: skip
     re_.add_argument("--clip", type=Path, action="append", metavar="FILE", help="your own background clip (repeatable)")
     re_.add_argument("--music", type=Path, metavar="FILE", help="background music, mixed at about -22 dB")
     _common(re_)
