@@ -34,7 +34,7 @@ Test runners: `uv run pytest -q` (backend), `cd web && npx vitest run && npx tsc
 | T1 | S5-S7 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p1-split` / `feat/cs-p1-split` | merged; real-face render check pending | f6b4237, 3e338d9, 5aa67c1 (parent fix: client sent no `layout`) |
 | T2 | S8-S9 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p2-editor` / `feat/cs-p2-editor` | merged (c95d061, conflict in pipeline render loop resolved by moving split into `_render_one`) | 2d1facc, eb9664b |
 | T1b | S5 (refined) | delegated (resumed T1 writer) | `../CLIP-MAKER-worktrees/p1b-pershot` / `feat/cs-p1b-pershot` | in progress | |
-| T3 | S10-S13 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p3-reels` / `feat/cs-p3-reels` | pending | |
+| T3 | S10-S13 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p3-reels` / `feat/cs-p3-reels` | merged (b5bbe72; 7 conflicts resolved keep-both, CSS brace fixed) | 7abf8e9, 475eec7, 36b8959, 920b873, c6ebfaf |
 
 Route evidence: user asked to run each phase with subagents; four independent units, each several files / 100+ lines. Shared files (options/schemas/types/README) can collide, so each unit runs in an isolated worktree and the parent merges.
 
@@ -43,3 +43,4 @@ Route evidence: user asked to run each phase with subagents; four independent un
 - L2: Phases come from the plan agreed in conversation: Phase 0 hygiene, Phase 1 split (verbatim request in S5), Phase 2 clip editor, Phase 3 Reels inspired by reel-farm, keeping Python (not Node) and excluding social posting. TTS = OpenAI (avoids a new account), ElevenLabs out of scope.
 - L3: Base commit `a2d34cb` (API key from web UI). `.venv` recreated because the repo moved from `~/Desktop`; 455 pytest + 20 vitest green.
 - L4 (2026-10-18): Real-footage check of T1 on y_WLdX-JUfU 10:05-10:35: source alternates single-person and side-by-side shots; per-clip decision gives `auto`=single everywhere and forced `split`=empty top panel on single shots. S5 refined: decide layout per shot (between hard cuts), captions centered only on split shots, with hysteresis. Reopened as T1b.
+- L5 (2026-10-18): Phase 3 merged; 599 pytest + 43 vitest + tsc + build green; live server: /api/config, /api/reels/config, /api/jobs, /api/reels, / all 200. Risk item 2 (uploads, Pexels host allowlist) -> independent verifier launched.
