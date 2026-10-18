@@ -20,17 +20,25 @@ from ..captions import FONTS_DIR, preset_catalog
 from ..download import probe_url as real_probe_url
 from ..paths import default_output, default_settings_file, default_workdir
 from ..options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, MODEL_DEFAULTS, resolve_model_id
+from ..reels.batch import BACKGROUNDS, MAX_COUNT
+from ..reels.script import TOPIC_MAX, TOPIC_MIN
+from ..reels.stock import pexels_key
+from ..reels.tts import DEFAULT_VOICE, VOICES
 from ..render import slugify
 from ..selection import LANGUAGE_NAMES
 from ..sources import UnsupportedSource, ensure_supported
 from . import keystore
 from .media import MEDIA_TYPES, make_thumbnail as real_make_thumbnail, safe_media_path
-from .runner import find_upload_video, run_job
-from .schemas import CreateJobRequest, RequestError, build_options
+from .runner import find_upload_video, run_job, run_reel_job
+from .schemas import CreateJobRequest, CreateReelRequest, RequestError, build_options, build_reel_options
 from .store import ID_RE, JobStore, new_id
 from .worker import JobWorker
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
+MUSIC_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".ogg"}
+MB = 1024 * 1024
+MAX_REEL_CLIP_BYTES = 300 * MB
+MAX_MUSIC_BYTES = 50 * MB
 
 
 def default_web_dist() -> Path | None:
@@ -69,7 +77,9 @@ class Services:
     probe_file: Callable[[Path], dict] = real_probe_file
     make_thumbnail: Callable[..., None] = real_make_thumbnail
     runner: Callable[[dict, Callable, Path], list[dict]] | None = None
+    reels_runner: Callable[[dict, Callable, Path], list[dict]] | None = None
     has_api_key: Callable[[], bool] = lambda: bool(os.environ.get(keystore.ENV_VAR))  # noqa: E731
+    has_pexels_key: Callable[[], bool] = lambda: pexels_key() is not None  # noqa: E731
 
 
 class ProbeRequest(BaseModel):
@@ -90,6 +100,8 @@ def _clip_views(job: dict) -> list[dict]:
              "video_url": base + c["video"], "thumbnail_url": base + c["thumbnail"],
              "download_url": base + c["video"] + "?download=1"}
         )  # fmt: skip
+        if "credits" in c:  # reels: Pexels attribution links
+            out[-1]["credits"] = c["credits"]
     return out
 
 
@@ -111,9 +123,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 
     runner = services.runner or partial(run_job, workdir=settings.workdir)
+    reels_runner = services.reels_runner or partial(run_reel_job, workdir=settings.workdir)
 
     def call_runner(job: dict, report: Callable) -> list[dict]:
-        return runner(job, report, store.job_dir(job["id"]))
+        run = reels_runner if job.get("kind") == "reels" else runner
+        return run(job, report, store.job_dir(job["id"]))
 
     worker = JobWorker(store, call_runner)
 
@@ -143,6 +157,25 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("wb") as fh:
             shutil.copyfileobj(file.file, fh)
+
+    def save_limited_upload(file: UploadFile, target: Path, limit: int) -> None:
+        """Stream to disk, aborting (and cleaning up) once ``limit`` bytes are exceeded."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        written = 0
+        with target.open("wb") as fh:
+            while chunk := file.file.read(MB):
+                written += len(chunk)
+                if written > limit:
+                    break
+                fh.write(chunk)
+        if written > limit:
+            shutil.rmtree(target.parent, ignore_errors=True)
+            raise HTTPException(413, f"The file is too large (max {limit // MB} MB).")
+
+    def resolve_upload(upload_id: str, stem: str) -> Path | None:
+        if not ID_RE.match(upload_id or ""):
+            return None
+        return next(iter(sorted((settings.uploads_dir / upload_id).glob(f"{stem}.*"))), None)
 
     def key_status() -> dict:
         present = bool(services.has_api_key())
@@ -234,6 +267,60 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             raise HTTPException(404, "No thumbnail")
         return FileResponse(path, media_type="image/jpeg")
 
+    # -- reels ------------------------------------------------------------------------
+    @app.get("/api/reels/config")
+    def reels_config() -> dict:
+        return {
+            "openai_key_present": bool(services.has_api_key()),
+            "pexels_key_present": bool(services.has_pexels_key()),
+            "voices": list(VOICES), "default_voice": DEFAULT_VOICE, "backgrounds": list(BACKGROUNDS),
+            "max_count": MAX_COUNT, "topic_min": TOPIC_MIN, "topic_max": TOPIC_MAX,
+            "clip_exts": sorted(VIDEO_EXTS), "music_exts": sorted(MUSIC_EXTS),
+            "max_clip_mb": MAX_REEL_CLIP_BYTES // MB, "max_music_mb": MAX_MUSIC_BYTES // MB,
+        }  # fmt: skip
+
+    @app.post("/api/reels/uploads/clip")
+    def upload_reel_clip(file: UploadFile = File(...)) -> dict:
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in VIDEO_EXTS:
+            raise HTTPException(400, f"Unsupported video type. Allowed: {', '.join(sorted(VIDEO_EXTS))}")
+        uid = new_id()
+        target = settings.uploads_dir / uid / f"clip{ext}"
+        save_limited_upload(file, target, MAX_REEL_CLIP_BYTES)
+        try:
+            meta = services.probe_file(target)
+        except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(target.parent, ignore_errors=True)
+            raise HTTPException(400, f"Could not read this video: {exc}") from exc
+        return {"id": uid, "filename": file.filename, "duration": meta["duration"]}
+
+    @app.post("/api/reels/uploads/music")
+    def upload_reel_music(file: UploadFile = File(...)) -> dict:
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in MUSIC_EXTS:
+            raise HTTPException(400, f"Unsupported audio type. Allowed: {', '.join(sorted(MUSIC_EXTS))}")
+        uid = new_id()
+        save_limited_upload(file, settings.uploads_dir / uid / f"music{ext}", MAX_MUSIC_BYTES)
+        return {"id": uid, "filename": file.filename}
+
+    @app.post("/api/reels")
+    def create_reels(req: CreateReelRequest) -> dict:
+        try:
+            options = build_reel_options(
+                req, services.has_api_key(), services.has_pexels_key(),
+                lambda uid: resolve_upload(uid, "clip"), lambda uid: resolve_upload(uid, "music"),
+            )  # fmt: skip
+        except RequestError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        source = {"type": "reels", "title": options.topic, "thumbnail": None, "duration": None}
+        job = store.create(source, options.model_dump(mode="json"), kind="reels")
+        worker.submit(job["id"])
+        return _public(job, detail=True)
+
+    @app.get("/api/reels")
+    def list_reels() -> list[dict]:
+        return [_public(j, detail=False) for j in store.list() if j.get("kind") == "reels"]
+
     # -- jobs -------------------------------------------------------------------------
     @app.post("/api/jobs")
     def create_job(req: CreateJobRequest) -> dict:
@@ -268,7 +355,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.get("/api/jobs")
     def list_jobs() -> list[dict]:
-        return [_public(j, detail=False) for j in store.list()]
+        # the clips section only lists clip jobs; reel batches are listed by /api/reels
+        return [_public(j, detail=False) for j in store.list() if j.get("kind", "clips") == "clips"]
 
     @app.get("/api/jobs/{job_id}")
     def job_status(job_id: str) -> dict:

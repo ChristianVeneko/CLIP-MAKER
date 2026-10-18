@@ -66,6 +66,43 @@ def options_from_args(args: argparse.Namespace) -> JobOptions:
         raise ValueError(str(exc)) from exc
 
 
+def reel_options_from_args(args: argparse.Namespace):
+    """Validated reel options; the background defaults to Pexels when PEXELS_API_KEY is set."""
+    from .reels.batch import ReelOptions
+    from .reels.stock import pexels_key
+
+    clips = [str(p) for p in (args.clip or [])]
+    for path in [*clips, *([str(args.music)] if args.music else [])]:
+        if not Path(path).is_file():
+            raise FileNotFoundError(f"file not found: {path}")
+    background = args.background or ("uploads" if clips else "stock" if pexels_key() else "gradient")
+    try:
+        return ReelOptions(
+            topic=args.topic, count=args.count, language=args.language, voice=args.voice,
+            caption_style=args.caption_style, model_tier=args.model_tier, background=background,
+            clip_paths=clips, music_path=str(args.music) if args.music else None,
+        )  # fmt: skip
+    except Exception as exc:  # pydantic validation error
+        raise ValueError(str(exc)) from exc
+
+
+def _run_reels(args: argparse.Namespace) -> None:
+    from .options import resolve_model_id
+    from .reels import batch
+    from .reels.stock import pexels_key
+    from .render import slugify
+
+    options = reel_options_from_args(args)
+    out_dir = args.output / "reels" / slugify(options.topic)
+    deps = batch.real_deps(resolve_model_id(options.model_tier), pexels_key())
+
+    def report(stage: str, fraction: float, message: str = "") -> None:
+        print(f"[reels] {message}")
+
+    results = batch.run_batch(options, out_dir, args.workdir / "reels" / "stock", deps, report)
+    print("\n".join(f"[done] {out_dir / r['video']}" for r in results))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="clipmaker",
@@ -105,6 +142,25 @@ def build_parser() -> argparse.ArgumentParser:
     pv.add_argument("--at", type=float, default=380.0, help="frame time in seconds")
     pv.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="9:16")
     _common(pv)
+
+    from .reels.batch import BACKGROUNDS, MAX_COUNT
+    from .reels.tts import DEFAULT_VOICE, VOICES
+
+    re_ = sub.add_parser(
+        "reels", help="create faceless vertical reels from a topic (resumable: re-run to finish a batch)"
+    )
+    re_.add_argument("topic", help="what the reels are about")
+    re_.add_argument("-n", "--count", type=int, default=3, help=f"number of reels, 1-{MAX_COUNT} (default: 3)")
+    re_.add_argument("--language", default="es", help="spoken language code (default: es)")
+    re_.add_argument("--voice", choices=VOICES, default=DEFAULT_VOICE, help="OpenAI TTS voice")
+    re_.add_argument("--caption-style", choices=sorted([*PRESETS, *ALIASES, "none"]), default="mozi")
+    re_.add_argument("--model-tier", choices=["powerful", "light"], default="powerful", help="script model tier")
+    re_.add_argument("--background", choices=BACKGROUNDS,
+                     help="stock = Pexels (needs PEXELS_API_KEY); default: stock if the key is set, "
+                     "uploads if --clip is given, otherwise gradient")  # fmt: skip
+    re_.add_argument("--clip", type=Path, action="append", metavar="FILE", help="your own background clip (repeatable)")
+    re_.add_argument("--music", type=Path, metavar="FILE", help="background music, mixed at about -22 dB")
+    _common(re_)
 
     sv = sub.add_parser("serve", help="start the local web app")
     sv.add_argument("--host", default="127.0.0.1")
@@ -154,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
             clips = load_clips_file(clips_file)
             outs = render_clips(source, clips, words, args.output / args.video_id, options, source_offset=offset)
             print("\n".join(f"[done] {o}" for o in outs))
+        elif args.command == "reels":
+            _run_reels(args)
         elif args.command == "serve":
             import uvicorn
 

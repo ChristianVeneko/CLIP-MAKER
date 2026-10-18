@@ -84,3 +84,57 @@ def build_options(
     except ValidationError as exc:
         msgs = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
         raise RequestError(msgs) from exc
+
+
+# -- reels ---------------------------------------------------------------------------------
+MAX_REEL_CLIPS = 20
+REEL_NO_OPENAI = "Reels need OPENAI_API_KEY for the script and the voice. Configure it in Settings."
+
+
+class CreateReelRequest(BaseModel):
+    topic: str = Field(max_length=500)
+    count: int = 3
+    language: str = "es"
+    voice: str = "coral"
+    caption_style: str = "mozi"
+    model_tier: ModelTier = "powerful"
+    background: Literal["stock", "uploads", "solid", "gradient"] = "gradient"
+    clip_upload_ids: list[str] = Field(default_factory=list, max_length=MAX_REEL_CLIPS)
+    music_upload_id: str | None = None
+
+
+def build_reel_options(
+    req: CreateReelRequest,
+    has_api_key: bool,
+    has_pexels_key: bool,
+    resolve_clip: Callable[[str], Path | None],
+    resolve_music: Callable[[str], Path | None],
+):
+    from ..reels.batch import STOCK_MISSING, ReelOptions
+
+    if not has_api_key:
+        raise RequestError(REEL_NO_OPENAI)
+    if req.background == "stock" and not has_pexels_key:
+        raise RequestError(STOCK_MISSING)
+    clip_paths: list[str] = []
+    if req.background == "uploads":
+        for uid in req.clip_upload_ids:
+            found = resolve_clip(uid)
+            if found is None:
+                raise RequestError("An uploaded clip was not found; upload it again.")
+            clip_paths.append(str(found))
+    music_path = None
+    if req.music_upload_id:
+        found = resolve_music(req.music_upload_id)
+        if found is None:
+            raise RequestError("The uploaded music was not found; upload it again.")
+        music_path = str(found)
+    try:
+        return ReelOptions(
+            topic=req.topic, count=req.count, language=req.language, voice=req.voice,
+            caption_style=req.caption_style, model_tier=req.model_tier, background=req.background,
+            clip_paths=clip_paths, music_path=music_path,
+        )  # fmt: skip
+    except ValidationError as exc:
+        msgs = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'request'}: {e['msg']}" for e in exc.errors())
+        raise RequestError(msgs) from exc

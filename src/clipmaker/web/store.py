@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .progress import initial_stages, overall_percent
+from .progress import initial_reel_stages, initial_stages, overall_percent
 
 ID_RE = re.compile(r"^[a-f0-9]{12}$")
 RESTART_ERROR = "The server was restarted before this job finished."
@@ -68,16 +68,22 @@ class JobStore:
             return json.loads(json.dumps(jobs))
 
     # -- transitions -----------------------------------------------------------------
-    def create(self, source: dict, options: dict, has_download: bool, has_transcribe: bool) -> dict:
+    def create(
+        self, source: dict, options: dict, has_download: bool = False, has_transcribe: bool = False,
+        kind: str = "clips",
+    ) -> dict:
+        """Queue a job. ``kind`` is ``clips`` (long video -> clips) or ``reels`` (topic -> reels batch)."""
+        stages = initial_reel_stages() if kind == "reels" else initial_stages(has_download, has_transcribe)
         with self._lock:
             job = {
                 "id": new_id(),
+                "kind": kind,
                 "seq": len(self._jobs),
                 "status": "queued",
                 "stage": None,
                 "percent": 0,
                 "message": "Queued",
-                "stages": initial_stages(has_download, has_transcribe),
+                "stages": stages,
                 "source": source,
                 "options": options,
                 "clips": [],
@@ -101,9 +107,13 @@ class JobStore:
             job = self._jobs.get(job_id)
             if job is None or job["status"] != "failed":
                 return False
+            if job.get("kind") == "reels":
+                stages = initial_reel_stages()
+            else:
+                stages = initial_stages(job["source"]["type"] == "url", not job["options"].get("srt_path"))
             job.update(
                 status="queued", stage=None, percent=0, message="Queued", error=None, finished_at=None,
-                stages=initial_stages(job["source"]["type"] == "url", not job["options"].get("srt_path")),
+                stages=stages,
             )
             self._write(job)
             return True

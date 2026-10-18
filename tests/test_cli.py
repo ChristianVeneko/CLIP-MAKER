@@ -59,3 +59,41 @@ def test_serve_command_parses_defaults():
     assert (args.command, args.host, args.port) == ("serve", "127.0.0.1", 8000)
     args = build_parser().parse_args(["serve", "--port", "9000", "--workdir", "w"])
     assert args.port == 9000 and str(args.workdir) == "w"
+
+
+def test_reels_subcommand_defaults_and_flags(monkeypatch):
+    from clipmaker.cli import reel_options_from_args
+
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    o = reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio"]))
+    assert (o.count, o.language, o.background, o.caption_style) == (3, "es", "gradient", "mozi")
+    monkeypatch.setenv("PEXELS_API_KEY", "k")
+    assert reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio"])).background == "stock"
+
+
+def test_reels_clip_and_music_files_are_checked(tmp_path):
+    from clipmaker.cli import reel_options_from_args
+
+    clip, music = tmp_path / "a.mp4", tmp_path / "m.mp3"
+    clip.write_bytes(b"x"), music.write_bytes(b"x")  # noqa: B018
+    args = build_parser().parse_args(["reels", "datos del espacio", "-n", "2", "--clip", str(clip),
+                                      "--music", str(music), "--voice", "nova"])  # fmt: skip
+    o = reel_options_from_args(args)
+    assert o.background == "uploads" and o.clip_paths == [str(clip)] and o.music_path == str(music)
+    assert o.count == 2 and o.voice == "nova"
+    with pytest.raises(FileNotFoundError):
+        reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio", "--clip", "nope.mp4"]))
+    with pytest.raises(ValueError):
+        reel_options_from_args(build_parser().parse_args(["reels", "datos del espacio", "-n", "50"]))
+
+
+def test_reels_main_writes_into_a_topic_folder(tmp_path, monkeypatch):
+    from clipmaker import cli
+
+    seen = {}
+    monkeypatch.setattr("clipmaker.reels.batch.run_batch",
+                        lambda o, job_dir, cache, deps, report: seen.update(dir=job_dir, cache=cache) or [])  # fmt: skip
+    monkeypatch.setattr("clipmaker.reels.batch.real_deps", lambda model, key: "deps")
+    code = cli.main(["reels", "Datos del Espacio!", "--output", str(tmp_path / "o"), "--workdir", str(tmp_path / "w")])
+    assert code == 0 and seen["dir"] == tmp_path / "o" / "reels" / "datos-del-espacio"
+    assert seen["cache"] == tmp_path / "w" / "reels" / "stock"

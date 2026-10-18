@@ -56,3 +56,14 @@ def run_job(job: dict, report, job_dir: Path, workdir: Path, thumbnail=make_thum
              "end": clip.end, "duration": round(duration, 2), "video": mp4.name, "thumbnail": jpg.name}
         )  # fmt: skip
     return results
+
+
+def run_reel_job(job: dict, report, job_dir: Path, workdir: Path, deps_factory=None) -> list[dict]:
+    """Reels batch job: resumable, so a retried job skips the reels that are already rendered."""
+    from ..options import resolve_model_id
+    from ..reels.batch import ReelOptions, real_deps, run_batch
+    from ..reels.stock import pexels_key
+
+    options = ReelOptions(**job["options"])
+    deps = (deps_factory or real_deps)(resolve_model_id(options.model_tier), pexels_key())
+    return run_batch(options, job_dir, workdir / "reels" / "stock", deps, report)
