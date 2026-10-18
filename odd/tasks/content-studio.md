@@ -31,7 +31,7 @@ Test runners: `uv run pytest -q` (backend), `cd web && npx vitest run && npx tsc
 | ID | Specs | Route | Worktree / branch | Status | Commit |
 |---|---|---|---|---|---|
 | T0 | S1-S4 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p0-tooling` / `feat/cs-p0-tooling` | done (merged ff) | 2269d25, 0ac7e8d, f4de388, 78872e1 |
-| T1 | S5-S7 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p1-split` / `feat/cs-p1-split` | pending | |
+| T1 | S5-S7 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p1-split` / `feat/cs-p1-split` | merged; real-face render check pending | f6b4237, 3e338d9, 5aa67c1 (parent fix: client sent no `layout`) |
 | T2 | S8-S9 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p2-editor` / `feat/cs-p2-editor` | pending | |
 | T3 | S10-S13 | delegated (parallel units) | `../CLIP-MAKER-worktrees/p3-reels` / `feat/cs-p3-reels` | pending | |
 
