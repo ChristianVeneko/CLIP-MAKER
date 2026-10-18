@@ -18,15 +18,27 @@ from pydantic import BaseModel
 
 from ..captions import FONTS_DIR, preset_catalog
 from ..download import probe_url as real_probe_url
+from ..editing import (
+    MIN_CLIP_SECONDS,
+    WORDS_FILE,
+    EditError,
+    clip_word_views,
+    load_words,
+    max_clip_seconds,
+    merge_word_edits,
+    overrides_from_json,
+    overrides_to_json,
+    validate_range,
+)
 from ..paths import default_output, default_settings_file, default_workdir
-from ..options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, MODEL_DEFAULTS, resolve_model_id
+from ..options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, MODEL_DEFAULTS, JobOptions, resolve_model_id
 from ..render import slugify
 from ..selection import LANGUAGE_NAMES
 from ..sources import UnsupportedSource, ensure_supported
 from . import keystore
 from .media import MEDIA_TYPES, make_thumbnail as real_make_thumbnail, safe_media_path
-from .runner import find_upload_video, run_job
-from .schemas import CreateJobRequest, RequestError, build_options
+from .runner import find_upload_video, run_clip_edit, run_job
+from .schemas import ClipEditRequest, CreateJobRequest, RequestError, build_options
 from .store import ID_RE, JobStore, new_id
 from .worker import JobWorker
 
@@ -69,6 +81,8 @@ class Services:
     probe_file: Callable[[Path], dict] = real_probe_file
     make_thumbnail: Callable[..., None] = real_make_thumbnail
     runner: Callable[[dict, Callable, Path], list[dict]] | None = None
+    # clip_editor(job, clip index, edit request, report, job dir) -> fields merged into the clip
+    clip_editor: Callable[[dict, int, dict, Callable, Path], dict] | None = None
     has_api_key: Callable[[], bool] = lambda: bool(os.environ.get(keystore.ENV_VAR))  # noqa: E731
 
 
@@ -84,11 +98,16 @@ def _clip_views(job: dict) -> list[dict]:
     base = f"/api/jobs/{job['id']}/media/"
     out = []
     for i, c in enumerate(job.get("clips", []), start=1):
+        version = c.get("version", 0)
+        bust = f"v={version}" if version else ""  # edited clips keep their file name; bust the browser cache
+        edit = {k: v for k, v in c["edit"].items() if k != "request"} if c.get("edit") else None
         out.append(
             {"index": i, "title": c["title"], "score": c.get("score", 0), "hook": c.get("hook", ""),
              "start": c.get("start", 0), "end": c.get("end", 0), "duration": c.get("duration", 0),
-             "video_url": base + c["video"], "thumbnail_url": base + c["thumbnail"],
-             "download_url": base + c["video"] + "?download=1"}
+             "video_url": base + c["video"] + (f"?{bust}" if bust else ""),
+             "thumbnail_url": base + c["thumbnail"] + (f"?{bust}" if bust else ""),
+             "download_url": base + c["video"] + "?download=1" + (f"&{bust}" if bust else ""),
+             "version": version, "edit": edit}
         )  # fmt: skip
     return out
 
@@ -115,7 +134,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     def call_runner(job: dict, report: Callable) -> list[dict]:
         return runner(job, report, store.job_dir(job["id"]))
 
-    worker = JobWorker(store, call_runner)
+    def call_clip_editor(job: dict, index: int, request: dict, report: Callable) -> dict:
+        editor = services.clip_editor or partial(run_clip_edit, workdir=settings.workdir)
+        return editor(job, index, request, report, store.job_dir(job["id"]))
+
+    worker = JobWorker(store, call_runner, call_clip_editor)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -281,6 +304,62 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             raise HTTPException(409, "Only failed jobs can be retried")
         worker.submit(job_id)
         return _public(store.get(job_id), detail=True)
+
+    # -- clip editor --------------------------------------------------------------------
+    def get_clip(job: dict, index: int) -> dict:
+        if not 1 <= index <= len(job.get("clips", [])):
+            raise HTTPException(404, "Ese clip no existe en este trabajo.")
+        return job["clips"][index - 1]
+
+    def edit_context(job: dict, clip: dict):
+        """(words, source bounds, max clip seconds, words cached?) for validating an edit."""
+        options = JobOptions(**job["options"])
+        cached = load_words(store.job_dir(job["id"]) / WORDS_FILE)
+        if cached is not None:
+            words, bounds = cached
+        else:  # job created before the editor: bounds from what the job knows, words come later
+            duration = job["source"].get("duration")
+            words, bounds = [], options.time_range or ((0.0, float(duration)) if duration else None)
+        original = clip.get("duration") or clip.get("end", 0) - clip.get("start", 0)
+        return words, bounds, max_clip_seconds(options.clip_length, original), cached is not None
+
+    @app.get("/api/jobs/{job_id}/clips/{index}/words")
+    def clip_words(job_id: str, index: int, start: float | None = None, end: float | None = None) -> dict:
+        job = get_job(job_id)
+        clip = get_clip(job, index)
+        words, bounds, max_seconds, available = edit_context(job, clip)
+        lo = clip["start"] if start is None else start
+        hi = clip["end"] if end is None else end
+        hi = min(hi, lo + max_seconds)  # never return more than one clip worth of words
+        overrides = overrides_from_json(clip.get("word_edits"))
+        return {
+            "available": available, "bounds": list(bounds) if bounds else None,
+            "min_duration": MIN_CLIP_SECONDS, "max_duration": max_seconds,
+            "words": clip_word_views(words, lo, hi, overrides) if hi > lo else [],
+        }  # fmt: skip
+
+    @app.post("/api/jobs/{job_id}/clips/{index}/edit")
+    def edit_clip(job_id: str, index: int, req: ClipEditRequest) -> dict:
+        job = get_job(job_id)
+        if job["status"] != "done":
+            raise HTTPException(409, "Solo se pueden editar clips de trabajos terminados.")
+        clip = get_clip(job, index)
+        if (clip.get("edit") or {}).get("status") in ("queued", "running"):
+            raise HTTPException(409, "Este clip ya se está editando; espera a que termine.")
+        words, bounds, max_seconds, available = edit_context(job, clip)
+        submitted = req.overrides()
+        try:
+            validate_range(req.start, req.end, bounds, max_seconds)
+            if submitted and not available:
+                raise EditError("Los subtítulos de este clip aún no se pueden editar: guarda primero el recorte.")
+            merge_word_edits(words, overrides_from_json(clip.get("word_edits")), submitted, req.start, req.end)
+        except EditError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        request = {"start": req.start, "end": req.end, "words": overrides_to_json(submitted)}
+        if not store.begin_clip_edit(job["id"], index, request):
+            raise HTTPException(409, "Este clip ya se está editando; espera a que termine.")
+        worker.submit_clip_edit(job["id"], index)
+        return _public(store.get(job["id"]), detail=True)
 
     @app.get("/api/jobs/{job_id}/clips")
     def job_clips(job_id: str) -> list[dict]:

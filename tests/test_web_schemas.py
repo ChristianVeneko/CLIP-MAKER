@@ -69,3 +69,11 @@ def test_short_url_source_does_not_require_api_key():
     long = CreateJobRequest(source={"type": "url", "url": "https://youtu.be/x", "duration": 900.0})
     with pytest.raises(RequestError):
         build_options(long, has_api_key=False)
+
+
+def test_clip_edit_request_maps_words_to_overrides():
+    from clipmaker.web.schemas import ClipEditRequest
+
+    req = ClipEditRequest(start=1.5, end=9.0, words=[{"i": 3, "text": "hola"}, {"i": 3, "text": "adiós"}, {"i": 0, "text": ""}])
+    assert req.overrides() == {3: "adiós", 0: ""}
+    assert ClipEditRequest(start=0, end=5).overrides() == {}

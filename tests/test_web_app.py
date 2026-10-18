@@ -294,3 +294,121 @@ def test_saved_key_is_loaded_on_startup(tmp_path):
     restarted = TestClient(create_app(settings, Services(runner=fake_runner)))
     assert os.environ["OPENAI_API_KEY"] == KEY
     assert restarted.get("/api/config").json()["openai_key_present"] is True
+
+
+# -- clip editor ---------------------------------------------------------------------------
+
+
+def runner_with_words(job, report, job_dir):
+    from clipmaker.editing import save_words
+    from clipmaker.subtitles import Word
+
+    words = [Word("hola", 10.0, 10.5), Word("mundo.", 10.5, 11.0), Word("adiós", 54.0, 54.5), Word("tarde", 70.0, 71.0)]
+    save_words(job_dir / "words.json", words, (0.0, 600.0))
+    return fake_runner(job, report, job_dir)
+
+
+def make_editor_client(tmp_path, editor=None):
+    calls = []
+
+    def default_editor(job, index, request, report, job_dir):
+        calls.append((job["id"], index, request))
+        report(0.5, "Renderizando el clip")
+        (job_dir / "01_hello.mp4").write_bytes(b"edited")
+        return {"start": request["start"], "end": request["end"], "duration": round(request["end"] - request["start"], 2),
+                "word_edits": request["words"]}  # fmt: skip
+
+    client, app = make_client(tmp_path, runner=runner_with_words)
+    app.state.services.clip_editor = editor or default_editor
+    jid = run_job(client, app, {"source": URL_SOURCE})
+    return client, app, jid, calls
+
+
+def test_clip_words_endpoint_lists_words_in_range(tmp_path):
+    client, app, jid, _ = make_editor_client(tmp_path)
+    r = client.get(f"/api/jobs/{jid}/clips/1/words")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["available"] is True and body["bounds"] == [0.0, 600.0]
+    assert body["min_duration"] == 1.0 and body["max_duration"] == 90.0
+    assert [w["text"] for w in body["words"]] == ["hola", "mundo.", "adiós"]
+    wider = client.get(f"/api/jobs/{jid}/clips/1/words", params={"start": 50, "end": 75}).json()
+    assert [(w["i"], w["text"]) for w in wider["words"]] == [(2, "adiós"), (3, "tarde")]
+    assert client.get(f"/api/jobs/{jid}/clips/9/words").status_code == 404
+
+
+def test_edit_clip_rerenders_in_background_and_persists(tmp_path):
+    client, app, jid, calls = make_editor_client(tmp_path)
+    r = client.post(f"/api/jobs/{jid}/clips/1/edit",
+                    json={"start": 10.0, "end": 30.0, "words": [{"i": 1, "text": "planeta."}]})  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert r.json()["clips"][0]["edit"]["status"] in ("queued", "running", "done")
+    app.state.worker.wait_idle()
+    assert calls == [(jid, 1, {"start": 10.0, "end": 30.0, "words": {"1": "planeta."}})]
+    clip = client.get(f"/api/jobs/{jid}").json()["clips"][0]
+    assert (clip["start"], clip["end"], clip["duration"]) == (10.0, 30.0, 20.0)
+    assert clip["edit"]["status"] == "done" and "request" not in clip["edit"]
+    assert clip["video_url"].endswith("01_hello.mp4?v=1") and "v=1" in clip["thumbnail_url"]
+    assert client.get(clip["video_url"]).content == b"edited"
+    words = client.get(f"/api/jobs/{jid}/clips/1/words").json()["words"]
+    assert [(w["text"], w["original"]) for w in words][:2] == [("hola", "hola"), ("planeta.", "mundo.")]
+    reloaded = TestClient(create_app(Settings(workdir=tmp_path / "work", output_dir=tmp_path / "out", web_dist=None),
+                                     app.state.services))  # fmt: skip
+    assert reloaded.get(f"/api/jobs/{jid}").json()["clips"][0]["end"] == 30.0
+
+
+def test_failed_clip_edit_is_reported_on_the_clip(tmp_path):
+    def broken(job, index, request, report, job_dir):
+        raise RuntimeError("ffmpeg exploded")
+
+    client, app, jid, _ = make_editor_client(tmp_path, editor=broken)
+    assert client.post(f"/api/jobs/{jid}/clips/1/edit", json={"start": 10.0, "end": 30.0}).status_code == 200
+    app.state.worker.wait_idle()
+    job = client.get(f"/api/jobs/{jid}").json()
+    clip = job["clips"][0]
+    assert job["status"] == "done" and clip["edit"]["status"] == "failed" and "ffmpeg exploded" in clip["edit"]["error"]
+    assert (clip["start"], clip["end"]) == (10.0, 55.0)
+    assert client.get(clip["video_url"]).content == b"0123456789" * 100
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "fragment"),
+    [
+        ({"start": 30.0, "end": 20.0}, 422, "antes del final"),
+        ({"start": -1.0, "end": 20.0}, 422, "negativo"),
+        ({"start": 580.0, "end": 610.0}, 422, "duración del video"),
+        ({"start": 0.0, "end": 200.0}, 422, "máximo"),
+        ({"start": 10.0, "end": 30.0, "words": [{"i": 3, "text": "x"}]}, 422, "fuera del clip"),
+        ({"start": 10.0, "end": 30.0, "words": [{"i": 42, "text": "x"}]}, 422, "no existe"),
+        ({"start": 10.0, "end": 30.0, "words": [{"i": 0, "text": "x" * 41}]}, 422, "40"),
+    ],
+)
+def test_edit_clip_validates_input(tmp_path, body, status, fragment):
+    client, app, jid, calls = make_editor_client(tmp_path)
+    r = client.post(f"/api/jobs/{jid}/clips/1/edit", json=body)
+    assert r.status_code == status and fragment in r.json()["detail"]
+    app.state.worker.wait_idle()
+    assert calls == [] and client.get(f"/api/jobs/{jid}").json()["clips"][0]["edit"] is None
+
+
+def test_edit_clip_requires_existing_clip_and_finished_job(tmp_path):
+    client, app, jid, _ = make_editor_client(tmp_path)
+    r = client.post(f"/api/jobs/{jid}/clips/2/edit", json={"start": 10.0, "end": 30.0})
+    assert r.status_code == 404 and "clip" in r.json()["detail"]
+    assert client.post("/api/jobs/aaaaaaaaaaaa/clips/1/edit", json={"start": 1, "end": 5}).status_code == 404
+    (tmp_path / "f").mkdir()
+    failed_client, failed_app = make_client(tmp_path / "f", runner=failing_runner)
+    fid = run_job(failed_client, failed_app, {"source": URL_SOURCE})
+    r = failed_client.post(f"/api/jobs/{fid}/clips/1/edit", json={"start": 10.0, "end": 30.0})
+    assert r.status_code == 409 and "terminados" in r.json()["detail"]
+
+
+def test_retry_and_listing_unchanged_by_editor(tmp_path):
+    client, app, jid, _ = make_editor_client(tmp_path)
+    client.post(f"/api/jobs/{jid}/clips/1/edit", json={"start": 10.0, "end": 30.0})
+    app.state.worker.wait_idle()
+    listing = client.get("/api/jobs").json()
+    assert [j["id"] for j in listing] == [jid] and "clips" not in listing[0]
+    assert listing[0]["clip_count"] == 1 and listing[0]["status"] == "done"
+    assert client.post(f"/api/jobs/{jid}/retry").status_code == 409
+    assert client.post("/api/jobs/aaaaaaaaaaaa/retry").status_code == 404
