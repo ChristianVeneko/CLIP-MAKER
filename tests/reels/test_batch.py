@@ -172,15 +172,18 @@ def test_scripts_cache_is_rewritten_when_count_grows(tmp_path):
 
 
 class FakeYouTube:
-    def __init__(self, videos=2, fail=False):
-        self.videos, self.fail = videos, fail
+    def __init__(self, videos=2, fail=False, duration=300.0):
+        self.videos, self.fail, self.duration = videos, fail, duration
         self.searches, self.clips = [], []
 
     def search(self, query):
         from clipmaker.reels.webmedia import WebVideo
 
         self.searches.append(query)
-        return [WebVideo(f"{query}-{i}", "t", 300.0) for i in range(self.videos)]
+        return [WebVideo(f"{query}-{i}", "t", self.duration) for i in range(self.videos)]
+
+    def moments(self, video, length):
+        return [0.0] if video.duration <= 60 else [10.0, 60.0, 120.0, 180.0]
 
     def clip(self, video, start, length, cache_dir):
         from clipmaker.reels.webmedia import WebClip
@@ -213,33 +216,52 @@ def web_script(n):
         Beat(text=FILLER, keyword=f"kw{i}", video_query=f"v{n}{i}", photo_query=f"p{n}{i}") for i in range(3)])  # fmt: skip
 
 
-def run_web(tmp_path, youtube, commons, stock=None, count=1):
+def run_web(tmp_path, youtube, commons, stock=None, count=1, curate=None):
     rec = Recorder(stock)
     deps = rec.deps()
     deps.scripts = lambda topic, c, language: [web_script(i) for i in range(c)]
-    deps.youtube, deps.commons = youtube, commons
+    deps.youtube, deps.commons, deps.curate = youtube, commons, curate
     results = batch.run_batch(opts(background="web", count=count), tmp_path / "job", tmp_path / "cache", deps,
                               lambda *a: None)  # fmt: skip
     return results, rec
 
 
-def test_web_background_mixes_youtube_clips_and_commons_photos(tmp_path):
+def test_web_background_fills_shots_with_youtube_moments(tmp_path):
     yt = FakeYouTube()
     results, rec = run_web(tmp_path, yt, FakeCommons())
     shots = rec.renders[0]["shots"]
-    stills = [s for s in shots if s.still]
-    clips = [s for s in shots if s.path and not s.still]
-    assert stills and clips and not any(s.lavfi for s in shots)
-    assert all(s.fit == "pan" for s in stills) and all(s.fit == "blur" for s in clips)  # landscape YouTube
+    assert shots and all(s.path and not s.still for s in shots)  # videos first; photos only fill in
+    assert all(s.fit == "blur" for s in shots)  # landscape YouTube
     assert sum(s.duration for s in shots) == pytest.approx(32.5)
-    # one section per beat, shots of that beat play consecutive moments of it
     assert set(yt.searches) == {"v00", "v01", "v02"}
-    starts = [s.start for s in clips if s.path == clips[0].path]
+    # each beat is one section cut at a most-replayed moment; its shots play consecutive parts of it
+    assert {start for _, start, _ in yt.clips} <= {10.0, 60.0, 120.0, 180.0}
+    first = [s for s in shots if s.path == shots[0].path]
+    starts = [s.start for s in first]
     assert starts == sorted(starts) and len(set(starts)) == len(starts)
     assert results[0]["background"] == "web"
-    credits = results[0]["credits"]
-    assert any(c.startswith("https://www.youtube.com/watch?v=") for c in credits)
-    assert any(c.startswith("https://commons.wikimedia.org/wiki/") for c in credits)
+    assert all(c.startswith("https://www.youtube.com/watch?v=") for c in results[0]["credits"])
+
+
+def test_curator_decides_which_candidates_each_beat_uses(tmp_path):
+    seen = {}
+
+    def curate(topic, texts, videos, photos):
+        seen.update(topic=topic, texts=texts)
+        return [[] for _ in videos], [ps[:1] for ps in photos]  # rejects every video
+
+    results, rec = run_web(tmp_path, FakeYouTube(), FakeCommons(), curate=curate)
+    shots = rec.renders[0]["shots"]
+    assert seen["topic"] == "datos del espacio" and seen["texts"][1] == FILLER and len(seen["texts"]) == 5
+    assert any(s.still for s in shots) and not any(s.path and not s.still and "v0" in s.path for s in shots)
+    assert any(c.startswith("https://commons.wikimedia.org/wiki/") for c in results[0]["credits"])
+
+
+def test_short_clips_shorter_than_the_beat_wrap_around(tmp_path):
+    yt = FakeYouTube(duration=3.0)
+    _, rec = run_web(tmp_path, yt, FakeCommons(per_query=0))
+    clips = [s for s in rec.renders[0]["shots"] if s.path]
+    assert clips and all(s.start < 3.0 for s in clips)
 
 
 def test_web_never_reuses_a_section_or_photo_across_reels(tmp_path):
@@ -251,8 +273,9 @@ def test_web_never_reuses_a_section_or_photo_across_reels(tmp_path):
 
 
 def test_web_falls_back_to_photos_then_stock_then_gradient(tmp_path):
-    _, rec = run_web(tmp_path / "a", FakeYouTube(fail=True), FakeCommons())
-    assert all(s.still for s in rec.renders[0]["shots"])  # YouTube down: photos fill every shot
+    results, rec = run_web(tmp_path / "a", FakeYouTube(fail=True), FakeCommons())
+    assert all(s.still and s.fit == "pan" for s in rec.renders[0]["shots"])  # YouTube down: photos fill every shot
+    assert all(c.startswith("https://commons.wikimedia.org/wiki/") for c in results[0]["credits"])
 
     _, rec = run_web(tmp_path / "b", FakeYouTube(fail=True), FakeCommons(per_query=0), stock=FakeStock(per_keyword=10))
     shots = rec.renders[0]["shots"]

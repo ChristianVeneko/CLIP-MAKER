@@ -337,12 +337,14 @@ uv run clipmaker reels "historia del café" --background gradient --voice nova
 uv run clipmaker reels "rutina de mañana" --clip a.mp4 --clip b.mov --music song.mp3   # your own clips
 ```
 
-- **Web footage (default, `--background web`, UI "Internet").** The script writer adds two searches per beat with
-  real names (people, teams, events, years): a YouTube search and a Wikimedia Commons photo search. Each beat's
-  shots alternate a YouTube section (yt-dlp downloads only the seconds needed, landscape footage is shown whole
-  over a blurred copy) and a Commons photo (slow pan). Missing results fall back to the other source, then Pexels
-  (when its key is set), then the gradient. No key needed. Sections and photos are cached in
-  `workdir/reels/stock/` and never reused within a batch; their pages are listed in the reel credits.
+- **Web footage (default, `--background web`, UI "Internet").** The script writer names real people, places,
+  events and dates and adds per beat a YouTube search for one concrete moment and a Wikimedia Commons photo
+  search. Searches run in parallel and include short (often vertical) clips; an AI curator (same OpenAI model as
+  the script) then drops candidates that show another event, year or person. Each beat plays one YouTube section
+  cut at the video's most-replayed moment (or from the start of a short clip); landscape footage is cropped to a
+  centred 4:5 window over a blurred copy. Photos (slow pan), then Pexels (when its key is set), then the gradient
+  only fill in when no video fits. No extra key needed. Sections and photos are cached in `workdir/reels/stock/`
+  and never reused within a batch; their pages are listed in the reel credits.
   **YouTube footage is copyrighted** (UEFA, broadcasters...): fine for personal use, but published reels may be
   muted or taken down. Commons photos are freely licensed; check each file's license page before publishing.
 - **Keys.** `OPENAI_API_KEY` is required (script and voice); without it reels cannot be created and the UI says so.
