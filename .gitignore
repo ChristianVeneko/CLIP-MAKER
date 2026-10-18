@@ -8,3 +8,6 @@ output-horizontal/
 .DS_Store
 .atl/
 .clipmaker/
+.env
+.env.*
+!.env.example
