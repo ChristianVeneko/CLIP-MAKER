@@ -26,11 +26,11 @@ Branch: feat/reels-web-sources (from feat/content-studio @ 4438647). Delivery: a
 - [x] T4 S2 S6 batch `web` background — inline — e1e2933
 - [x] T5 S7 server schema, UI, CLI, README — inline — d2dee86 (also: `web` is now the default background in UI and CLI)
 - [x] T6 end-to-end check with the real topic — inline (1 reel, 46 s, 9 min wall time)
-- [ ] T7 S8 S11 script prompt without the name ban, moment-precise queries — inline
-- [ ] T8 S9 S10 YouTube: shorts in search, most-replayed moments, closer crop — inline
-- [ ] T9 S10 S11 AI curator of candidates — inline
-- [ ] T10 S9-S11 batch: parallel search/download, curated lists, videos first — inline
-- [ ] T11 e2e re-check with the Real Madrid topic — inline
+- [x] T7 S8 S11 script prompt without the name ban, moment-precise queries — inline — 0a2256f, a8da334 (hook/closing searches)
+- [x] T8 S9 S10 YouTube: shorts in search, most-replayed moments, closer crop — inline — a64da6d
+- [x] T9 S10 S11 AI curator of candidates — inline — f9432d9
+- [x] T10 S9-S11 batch: parallel search/download, curated lists, videos first — inline — 4aefebe; captions spelled as the script — fab07e7
+- [x] T11 e2e re-check with the Real Madrid topic — inline (1:36 wall time, 7 YouTube sections, 0 stock/photos)
 
 ## Log
 
@@ -42,3 +42,4 @@ Branch: feat/reels-web-sources (from feat/content-studio @ 4438647). Delivery: a
 - T6 evidence: real reel rendered (1080x1920, exit 0), 7 YouTube sections + 6 Commons photos, no gradient fallback. Seen issues (follow-ups): serial YouTube downloads make a reel take ~9 min; Commons returns loosely related photos (e.g. a politician holding the trophy); captions come from whisper so names are misspelled ('Lüning', 'José Luz'); some sections show another match than the beat.
 - L4 (2026-10-18, user): "no me gusto parte del resultado, no se si fue gpt que no supo buscar los videos, las primeras fotos no me gustaron, no tiene nada que ver, es la champion de 2016 donde sale una mujer ahi que no conozco y sergio ramos, esa regla de no buscar famosos y vainas asi quitala porque me hubiera gustao que gpt hubiera buscado videos en vertical o recortado de joselu celebrando, el gol de rodrigo contra el manchester etc vainas asi, afinar la busqueda de clips, dejalo bello para todo tipos de videos no solo de futbol"
 - Probes for L4: ytsearch returns short clips (5-64 s) and unrelated ones (Rodri, 2022) -> curator needed; `yt-dlp -J` exposes a 100-point `heatmap` on popular videos (peak = most replayed), empty on others.
+- T11 evidence: final reel opens with the trophy lift (London 24), then Napoli, Leipzig, City penalties, Joselu vs Bayern, Carvajal vs Dortmund; captions read Lunin/Joselu/Vinícius. 656 pytest passed. Known limits: some uploads are 16:9 frames with a vertical video inside (shown pillarboxed); reel ran 48.5 s (script estimate allows up to 48 s); YouTube footage is copyrighted.
