@@ -167,3 +167,16 @@ cd web && npm run dev                  # http://localhost:5173  (CLIPMAKER_API o
   (validated in the UI and the backend).
 - Caption cards are drawn from `captions.preset_catalog()` using the fonts in `assets/fonts/`, served by the backend.
 - Frontend tests: `cd web && npm test` (vitest, pure helpers). Backend tests: `uv run pytest`.
+
+### Clip editor
+
+On a finished job, each clip has an **Editar** button: change its start/end (seconds or the range slider) and
+correct caption words, then **Guardar y re-renderizar**. Only that clip is re-rendered, in the same background
+queue, reusing the cached source video and transcript (`output/jobs/<id>/words.json`); the card shows progress,
+and the original file is replaced only after the new render succeeds. Word edits keep the original word timings
+(an empty word is hidden); trimming keeps only the words inside the new range. The server validates
+`0 <= start < end`, the source/processing-window bounds, a 1 s minimum and the job's clip-length maximum (never
+below the original clip length), and at most 40 characters per word. API:
+`GET /api/jobs/{id}/clips/{n}/words?start=&end=` and `POST /api/jobs/{id}/clips/{n}/edit`
+(`{"start": 12.5, "end": 41.0, "words": [{"i": 37, "text": "corregida"}]}`). Jobs created before the editor can be
+trimmed right away; their words become editable after that first re-render.
