@@ -167,3 +167,31 @@ cd web && npm run dev                  # http://localhost:5173  (CLIPMAKER_API o
   (validated in the UI and the backend).
 - Caption cards are drawn from `captions.preset_catalog()` using the fonts in `assets/fonts/`, served by the backend.
 - Frontend tests: `cd web && npm test` (vitest, pure helpers). Backend tests: `uv run pytest`.
+
+
+## Reels
+
+Faceless vertical videos from a topic (web: **Reels** tab in the header; CLI: `clipmaker reels`):
+topic -> N scripts (OpenAI, Structured Outputs: hook, 3-5 beats, closing, 25-40 s, Spanish by default) ->
+narration (OpenAI TTS `gpt-4o-mini-tts`, selectable voice) -> word timing (whisper on the narration) -> captions
+(the same ASS presets as clips) -> background clips cut on the script beats -> 1080x1920 H.264/yuv420p, 30 fps,
+`+faststart`, voice normalised to -14 LUFS, optional music mixed about -22 dB under it.
+
+```bash
+uv run clipmaker reels "datos curiosos del océano profundo" -n 3            # background: stock if PEXELS_API_KEY is set
+uv run clipmaker reels "historia del café" --background gradient --voice nova
+uv run clipmaker reels "rutina de mañana" --clip a.mp4 --clip b.mov --music song.mp3   # your own clips
+```
+
+- **Keys.** `OPENAI_API_KEY` is required (script and voice); without it reels cannot be created and the UI says so.
+  `PEXELS_API_KEY` (free at pexels.com/api) enables stock footage: portrait videos searched per beat keyword,
+  cached in `workdir/reels/stock/`, and never reused within a batch. Without it (degraded mode) choose your own
+  uploaded clips or a generated gradient / solid background; the UI explains this and disables the stock option.
+- **Batches are resumable.** Reels render one at a time into `output/reels/<topic-slug>/` (CLI) or
+  `output/jobs/<id>/` (web). Finished `reel_NN.mp4` files are skipped when the command is re-run or a failed job is
+  retried; scripts are cached in `scripts.json` and the used Pexels clips in `used_clips.json`.
+- **Web API.** `GET /api/reels/config`, `POST /api/reels` (create a batch job), `GET /api/reels` (list),
+  `POST /api/reels/uploads/{clip,music}` (max 300 MB / 50 MB). Progress, retry and media use the `/api/jobs/{id}`
+  endpoints; `GET /api/jobs` keeps listing only clip jobs.
+- **Out of scope.** No posting or scheduling to social platforms, no analytics, no AI video generation models.
+  Stock clips come from Pexels: their pages are linked under each reel for attribution; use music you have rights to.
