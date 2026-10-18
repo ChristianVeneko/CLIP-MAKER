@@ -8,6 +8,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from ..captions import FONTS_DIR
 from ..render import find_ffmpeg, subtitle_filter
@@ -17,15 +18,27 @@ VOICE_LUFS = -14.0
 MUSIC_DB = -22.0
 SOLID_COLOR = "0x14121f"
 GRADIENT_COLORS = ("0x2b1055", "0x0f6f7a")
+PAN_ZOOM = 1.15  # photos are enlarged this much so the pan has room to move
+FG_CROP = 0.8  # landscape footage keeps the central 80% of its width over the blurred copy
+
+Fit = Literal["cover", "blur", "pan"]
 
 
 @dataclass(frozen=True)
 class ShotSource:
-    """One background shot: a video file (looped if short) or a generated lavfi source."""
+    """One background shot: a video file (looped if short), a photo or a generated lavfi source.
+
+    ``start`` seeks into the video, ``still`` marks a photo, and ``fit`` picks how it fills the frame:
+    ``cover`` (scale + centre crop), ``blur`` (whole landscape picture over a blurred copy) or ``pan``
+    (slow pan over an enlarged photo).
+    """
 
     duration: float
     path: str | None = None
     lavfi: str | None = None
+    start: float = 0.0
+    still: bool = False
+    fit: Fit = "cover"
 
 
 def loudnorm_filter(target: float = VOICE_LUFS) -> str:
@@ -65,11 +78,32 @@ def audio_graph(has_music: bool, duration: float, music_db: float = MUSIC_DB) ->
     )
 
 
-def video_graph(first_input: int, durations: list[float], subtitles: str | None) -> str:
-    parts = [
-        f"[{first_input + k}:v]{cover_filter()},trim=duration={d:.3f},setpts=PTS-STARTPTS[v{k}]"
-        for k, d in enumerate(durations)
-    ]
+def shot_filter(shot: ShotSource, label: str, k: int) -> str:
+    """Filter chain turning input ``label`` into the 1080x1920 stream ``[v{k}]``."""
+    trim = f"trim=duration={shot.duration:.3f},setpts=PTS-STARTPTS[v{k}]"
+    if shot.fit == "blur":
+        return (
+            f"[{label}]split=2[bg{k}][fg{k}];"
+            f"[bg{k}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,"
+            f"scale={WIDTH}:{HEIGHT}[bb{k}];"
+            f"[fg{k}]crop=iw*{FG_CROP:g}:ih,scale={WIDTH}:-2[ff{k}];"
+            f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={FPS},{trim}"
+        )
+    if shot.fit == "pan":
+        w, h = round(WIDTH * PAN_ZOOM), round(HEIGHT * PAN_ZOOM)
+        progress = f"t/{shot.duration:.3f}" if k % 2 == 0 else f"(1-t/{shot.duration:.3f})"
+        return (
+            f"[{label}]scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic,crop={w}:{h},"
+            f"crop={WIDTH}:{HEIGHT}:x='(iw-ow)*{progress}':y='(ih-oh)/2',setsar=1,fps={FPS},{trim}"
+        )
+    return f"[{label}]{cover_filter()},{trim}"
+
+
+def video_graph(
+    first_input: int, durations: list[float], subtitles: str | None, shots: list[ShotSource] | None = None
+) -> str:
+    shots = shots or [ShotSource(duration=d) for d in durations]
+    parts = [shot_filter(s, f"{first_input + k}:v", k) for k, s in enumerate(shots)]
     labels = "".join(f"[v{k}]" for k in range(len(durations)))
     parts.append(f"{labels}concat=n={len(durations)}:v=1:a=0[vcat]")
     parts.append(f"[vcat]{subtitles or 'null'}[vout]")
@@ -92,14 +126,17 @@ def build_reel_command(
     if music:
         cmd += ["-stream_loop", "-1", "-i", music]
     for s in shots:
-        if s.path:
-            cmd += ["-stream_loop", "-1", "-t", f"{s.duration:.3f}", "-i", s.path]
+        if s.path and s.still:
+            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", f"{s.duration:.3f}", "-i", s.path]
+        elif s.path:
+            seek = ["-ss", f"{s.start:.3f}"] if s.start > 0 else []
+            cmd += ["-stream_loop", "-1", *seek, "-t", f"{s.duration:.3f}", "-i", s.path]
         elif s.lavfi:
             cmd += ["-f", "lavfi", "-i", s.lavfi]
         else:
             raise ValueError("A shot needs a path or a lavfi source.")
     subs = subtitle_filter(ass_path, fonts_dir) if ass_path else None
-    graph = video_graph(2 if music else 1, [s.duration for s in shots], subs) + ";" + audio_graph(bool(music), duration)
+    graph = video_graph(2 if music else 1, [s.duration for s in shots], subs, shots) + ";" + audio_graph(bool(music), duration)
     return cmd + [
         "-filter_complex", graph, "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
