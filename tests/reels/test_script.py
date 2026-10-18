@@ -125,8 +125,14 @@ def test_segment_queries_follow_the_keyword_mapping():
     assert sc.segment_queries(s) == [("v0", "p0"), ("v0", "p0"), ("v1", "p1"), ("v2", "p2"), ("v2", "p2")]
 
 
-def test_prompt_allows_real_names_in_queries_but_not_in_stock_keywords():
+def test_prompt_asks_for_real_names_in_every_footage_field():
     p = sc.build_script_prompt(2, "es")
     assert "video_query" in p and "photo_query" in p
-    assert "real names" in p  # players, teams, events, years
-    assert "no brands, no people's names" in p  # still true for the generic stock keyword
+    assert "name the people" in p  # people, teams, brands, places, events, dates
+    assert "no brands" not in p and "no people" not in p  # names are welcome everywhere now
+
+
+def test_prompt_asks_for_one_concrete_moment_per_beat_on_any_topic():
+    p = sc.build_script_prompt(1, "es")
+    assert "ONE concrete moment" in p and "vertical" in p
+    assert "football" not in p.lower() and "soccer" not in p.lower()  # examples are not sport-specific

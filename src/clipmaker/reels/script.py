@@ -19,9 +19,9 @@ MAX_ATTEMPTS = 2
 
 class Beat(BaseModel):
     text: str = Field(description="One or two spoken sentences for this beat")
-    keyword: str = Field(description="2-4 English words describing stock footage for this beat")
-    video_query: str = Field(description="YouTube search that finds real footage of this beat (names, event, year)")
-    photo_query: str = Field(description="Wikimedia Commons search for a real photo of this beat (names first)")
+    keyword: str = Field(description="2-4 English words describing the visual scene (stock footage search)")
+    video_query: str = Field(description="YouTube search for one concrete moment of this beat (who, what, when)")
+    photo_query: str = Field(description="Wikimedia Commons search for the beat's main subject")
 
     @model_validator(mode="before")
     @classmethod
@@ -120,13 +120,17 @@ def build_script_prompt(count: int, language: str) -> str:
         f"- Each script is spoken in {MIN_SECONDS}-{MAX_SECONDS} seconds: {lo}-{hi} words in total.\n"
         "- `hook`: one punchy opening line (a bold claim, a question or a surprising fact).\n"
         f"- `beats`: {MIN_BEATS} to {MAX_BEATS} short beats that deliver concrete, accurate facts.\n"
-        "- `keyword` of each beat: 2-4 English words describing generic stock footage that fits the beat "
-        "(e.g. 'ocean waves aerial'); no brands, no people's names, no text.\n"
-        "- `video_query` of each beat: a YouTube search that finds REAL footage of exactly that moment. Use "
-        "real names of people, teams, places, events and the year (e.g. 'Joselu goles Bayern semifinal 2024 "
-        "resumen'); add 'highlights' or 'resumen' for sports.\n"
-        "- `photo_query` of each beat: 1-4 words for a Wikimedia Commons photo search, real names first "
-        "(e.g. 'Joselu Real Madrid', 'Wembley Stadium'); no years, no verbs.\n"
+        "- Footage: every beat is illustrated with REAL video found on YouTube, so think like a video editor "
+        "and name the people, teams, brands, places, events and dates involved.\n"
+        "- `video_query` of each beat: a short YouTube search (3-8 words) for ONE concrete moment that shows the "
+        "beat: who, doing what, where or against whom, and the year when it matters. Prefer moments that exist "
+        "as short clips (a goal, a celebration, a launch, a famous scene, a reaction), which are often vertical. "
+        "Examples: 'Joselu celebración gol Bayern 2024', 'Apollo 11 launch 1969', 'Bad Bunny Coachella 2023 "
+        "live', 'orca hunting seal'. Write it in the language the best videos are likely titled in.\n"
+        "- `photo_query` of each beat: 1-4 words for a Wikimedia Commons photo of the main subject (a person, "
+        "place or object), e.g. 'Joselu', 'Wembley Stadium', 'Saturn V'.\n"
+        "- `keyword` of each beat: 2-4 English words describing the visual scene, used for stock footage "
+        "(e.g. 'stadium crowd celebrating', 'rocket launch night').\n"
         "- `closing`: a satisfying payoff or a short call to follow.\n"
         "- Plain spoken text only: no emojis, hashtags, stage directions or markdown.\n"
         "- The scripts must not repeat each other's angle."
