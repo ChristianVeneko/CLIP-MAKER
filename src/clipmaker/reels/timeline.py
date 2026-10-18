@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from ..subtitles import Word
 from .script import word_count
@@ -84,3 +87,36 @@ def plan_shots(spans: list[Span], max_shot: float = MAX_SHOT, min_shot: float = 
             end = round(span.end if k == n - 1 else span.start + (k + 1) * step, 3)
             shots.append(Shot(start, end, span.index))
     return shots
+
+
+def _norm(token: str) -> str:
+    plain = unicodedata.normalize("NFKD", token.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in plain if not unicodedata.combining(c)))
+
+
+def _spread(texts: list[str], start: float, end: float) -> list[Word]:
+    step = max(end - start, 0.01 * len(texts)) / len(texts)
+    return [Word(t, round(start + i * step, 3), round(start + (i + 1) * step, 3)) for i, t in enumerate(texts)]
+
+
+def align_to_script(words: list[Word], script_text: str) -> list[Word]:
+    """Caption words spelled as in the script (names, numbers) on whisper's timing.
+
+    Whisper mishears names ("Lundin" for "Lunin", "José Lu" for "Joselu"); the narration *is* the script, so
+    matching runs keep whisper's times and mismatched runs spread the script words over the heard span.
+    """
+    tokens = script_text.split()
+    if not words or not tokens:
+        return words
+    ops = SequenceMatcher(None, [_norm(w.text) for w in words], [_norm(t) for t in tokens], autojunk=False)
+    out: list[Word] = []
+    for tag, i1, i2, j1, j2 in ops.get_opcodes():
+        if tag == "equal":
+            out += [Word(tokens[j1 + k], words[i1 + k].start, words[i1 + k].end) for k in range(i2 - i1)]
+        elif tag == "replace":
+            out += _spread(tokens[j1:j2], words[i1].start, words[i2 - 1].end)
+        elif tag == "insert":  # script words whisper did not hear: squeeze them into the gap
+            start = out[-1].end if out else words[0].start
+            end = words[i1].start if i1 < len(words) else words[-1].end
+            out += _spread(tokens[j1:j2], start, max(start, end))
+    return out

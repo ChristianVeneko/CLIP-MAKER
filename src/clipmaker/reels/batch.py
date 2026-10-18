@@ -25,7 +25,7 @@ from ..subtitles import Word
 from .render import HEIGHT, WIDTH, ShotSource, background_lavfi
 from .script import ReelScript, segment_keywords, segment_queries, spoken_parts, spoken_text, validate_topic
 from .stock import StockClip
-from .timeline import plan_shots, segment_spans
+from .timeline import align_to_script, plan_shots, segment_spans
 from .tts import DEFAULT_VOICE, VOICES
 
 MAX_COUNT = 10
@@ -320,7 +320,7 @@ def run_batch(opts: ReelOptions, job_dir: Path, cache_dir: Path, deps: Deps, rep
         if not voice.exists():
             deps.synthesize(spoken_text(script), opts.voice, voice, opts.language)
         step(0.25, "word timing")
-        words = deps.transcribe(voice, work / "transcript.json", opts.language)
+        words = align_to_script(deps.transcribe(voice, work / "transcript.json", opts.language), spoken_text(script))
         duration = round(deps.duration(voice) + TAIL, 3)
         shots = plan_shots(segment_spans(spoken_parts(script), words, duration))
 

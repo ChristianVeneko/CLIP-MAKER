@@ -44,3 +44,45 @@ def test_plan_shots_merges_too_short_beats_into_neighbours():
 
 def test_plan_shots_empty():
     assert plan_shots([]) == []
+
+
+def W(text, start, end):
+    from clipmaker.subtitles import Word
+
+    return Word(text, start, end)
+
+
+def test_captions_use_the_script_spelling_with_whisper_timing():
+    from clipmaker.reels.timeline import align_to_script
+
+    words = [W("Con", 0.0, 0.3), W("Lundin", 0.3, 0.8), W("deteniendo", 0.8, 1.4), W("dos.", 1.4, 1.8)]
+    out = align_to_script(words, "Con Lunin deteniendo dos.")
+    assert [(w.text, w.start, w.end) for w in out] == [
+        ("Con", 0.0, 0.3), ("Lunin", 0.3, 0.8), ("deteniendo", 0.8, 1.4), ("dos.", 1.4, 1.8)]
+
+
+def test_split_or_merged_names_take_the_whole_span():
+    from clipmaker.reels.timeline import align_to_script
+
+    words = [W("En", 0.0, 0.2), W("semifinales,", 0.2, 0.9), W("José", 1.0, 1.3), W("Lu", 1.3, 1.6), W("marcó", 1.6, 2.0)]
+    out = align_to_script(words, "En semifinales, Joselu marcó")
+    assert [w.text for w in out] == ["En", "semifinales,", "Joselu", "marcó"]
+    assert (out[2].start, out[2].end) == (1.0, 1.6)
+
+
+def test_missing_and_extra_words_keep_time_order():
+    from clipmaker.reels.timeline import align_to_script
+
+    words = [W("ganó", 0.0, 0.4), W("eh", 0.4, 0.6), W("al", 0.6, 0.8), W("City", 1.2, 1.6)]
+    out = align_to_script(words, "ganó al Manchester City")
+    assert [w.text for w in out] == ["ganó", "al", "Manchester", "City"]
+    assert all(a.start <= b.start for a, b in zip(out, out[1:])) and all(w.end > w.start for w in out)
+    assert 0.8 <= out[2].start and out[2].end <= 1.2
+
+
+def test_alignment_without_whisper_words_or_script_is_a_no_op():
+    from clipmaker.reels.timeline import align_to_script
+
+    assert align_to_script([], "hola") == []
+    ws = [W("hola", 0, 1)]
+    assert align_to_script(ws, "  ") == ws
