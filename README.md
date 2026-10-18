@@ -6,19 +6,56 @@ face tracking, and burn karaoke-style word-highlighted subtitles.
 
 ## Setup
 
-Requires macOS on Apple Silicon and [uv](https://docs.astral.sh/uv/). Python 3.12 is pinned
-via `.python-version`.
+Requires macOS on Apple Silicon, [uv](https://docs.astral.sh/uv/), Node.js 20+ (for the web UI) and
+`ffmpeg` on `PATH` (`brew install ffmpeg`). Python 3.12 is pinned via `.python-version`.
 
 ```bash
-uv sync
-export OPENAI_API_KEY=sk-...                 # only needed for automatic clip selection
-export OPENAI_MODEL_POWERFUL=gpt-5.6-sol     # optional override (default: gpt-5.6-sol)
-export OPENAI_MODEL_LIGHT=gpt-5.6-terra      # optional override (default: gpt-5.6-terra)
+scripts/install.sh            # uv sync --all-groups + npm ci in web/
+cp .env.example .env          # optional: API keys and paths (see below)
+scripts/run.sh                # builds the UI if needed, serves UI + API on http://127.0.0.1:8000
 ```
 
-`ffmpeg` must be on `PATH` (used by mlx-whisper to decode audio). Rendering needs an ffmpeg
-build with the `ass` (libass) filter; if the system one lacks it (e.g. Homebrew's default),
-the bundled `imageio-ffmpeg` binary is used automatically. Override with `CLIPMAKER_FFMPEG=/path/to/ffmpeg`.
+Or double-click `Clip Maker.command` in Finder (builds the UI on first run and opens the browser).
+
+| Script | What it does |
+|--------|--------------|
+| `scripts/install.sh` | Install backend and frontend dependencies |
+| `scripts/dev.sh` | API on :8000 plus the Vite dev server with hot reload on :5173 (Ctrl+C stops both) |
+| `scripts/test.sh` | `pytest` (extra args passed through) + `vitest` + `tsc --noEmit` |
+| `scripts/build.sh` | Build the web UI into `web/dist` |
+| `scripts/run.sh` | Production-style local run (one process, built UI + API); `--rebuild` forces a build |
+
+All scripts work from any directory. `CLIPMAKER_HOST` / `CLIPMAKER_PORT` change the address (default `127.0.0.1:8000`).
+
+### Configuration (`.env`)
+
+Secrets and paths live in `.env` at the project root (git-ignored); `.env.example` documents every variable.
+`clipmaker` loads it at startup and never prints its values. Precedence, highest first: the OpenAI key saved
+from the web UI, real environment variables, then `.env`.
+
+| Variable | Needed for | Without it |
+|----------|------------|------------|
+| `OPENAI_API_KEY` | Automatic clip selection (viral moments) | Degraded mode, see below |
+| `PEXELS_API_KEY` | Reels background clips | Uploaded clips or a generated background |
+| `CLIPMAKER_HOME` | Moving `workdir/`, `output/` and `.clipmaker/` elsewhere | Project root is used |
+| `OPENAI_MODEL_POWERFUL` / `OPENAI_MODEL_LIGHT` | Overriding model ids (defaults `gpt-5.6-sol` / `gpt-5.6-terra`) | Defaults |
+| `CLIPMAKER_FFMPEG` | Forcing an ffmpeg build with libass | Auto-detected |
+| `CLIPMAKER_COOKIES_FROM_BROWSER` | Login-gated videos | Public videos only |
+
+Rendering needs an ffmpeg build with the `ass` (libass) filter; if the system one lacks it (e.g. Homebrew's
+default), the bundled `imageio-ffmpeg` binary is used automatically.
+
+### Degraded mode without OpenAI
+
+OpenAI is optional. Download, local transcription (mlx-whisper), face-tracked reframing and captions all run
+locally. Without `OPENAI_API_KEY` only the automatic choice of moments is unavailable, and you can still:
+
+- write explicit ranges such as `10:30-11:15` in `--moments` (or "Momentos específicos" in the web UI): they are
+  forced as clips and OpenAI is skipped;
+- pass a clips file (`--clips-file`) or render with `clipmaker render`;
+- process short sources (not longer than the maximum clip length), which become one clip without OpenAI.
+
+The web UI shows a banner explaining this when no key is configured.
 
 ## Usage
 
@@ -167,3 +204,73 @@ cd web && npm run dev                  # http://localhost:5173  (CLIPMAKER_API o
   (validated in the UI and the backend).
 - Caption cards are drawn from `captions.preset_catalog()` using the fonts in `assets/fonts/`, served by the backend.
 - Frontend tests: `cd web && npm test` (vitest, pure helpers). Backend tests: `uv run pytest`.
+
+## Architecture
+
+```
+web/ (React + Vite)  --HTTP /api-->  clipmaker.web (FastAPI, one background job worker)
+                                              |
+clipmaker CLI ------------------------------->+--> clipmaker.pipeline
+                                                     download (yt-dlp) -> transcribe (mlx-whisper or SRT)
+                                                     -> select (OpenAI or explicit ranges / clips file)
+                                                     -> render (face tracking + crop, ASS captions, ffmpeg)
+```
+
+- `src/clipmaker/`: the pipeline as plain modules (`download`, `sources`, `transcribe`, `srt`, `selection`,
+  `moments`, `detection`, `speaker`, `framing`, `cropping`, `zoom`, `captions`, `subtitles`, `render`), wired
+  by `pipeline.py` and exposed by `cli.py`. `options.py` holds `JobOptions`, shared by the CLI and the web app.
+- `src/clipmaker/web/`: FastAPI app (`app.py`), job store and worker (`store.py`, `worker.py`, `runner.py`),
+  key storage (`keystore.py`). It serves `web/dist` when built.
+- `src/clipmaker/env.py` loads `.env`; `paths.py` resolves the data locations below.
+- `web/`: the single-page UI (Spanish copy). `tests/`: pytest suite, including an offline end-to-end smoke
+  test (`tests/test_e2e_smoke.py`, marker `e2e`, skipped when no ffmpeg with libass is found).
+
+## Permissions
+
+- The server binds to `127.0.0.1` and has no authentication: it is a single-user local app. Do not expose it
+  on a network interface.
+- `.clipmaker/settings.json` (the key saved from the UI) is written with mode `0600`; `.env` is yours to
+  protect (`chmod 600 .env` is recommended). Neither is committed.
+- First launch of `Clip Maker.command`: macOS Gatekeeper may block it; right-click it and choose Open
+  (and `chmod +x "Clip Maker.command"` if it lost its executable bit).
+- `CLIPMAKER_COOKIES_FROM_BROWSER` makes yt-dlp read that browser's cookies: macOS may ask for Keychain
+  access (Chrome-based browsers) or need Full Disk Access for the terminal (Safari).
+- Network access is only used for downloads (YouTube/Twitch/Kick), the first whisper model download
+  (Hugging Face) and OpenAI / Pexels calls when their keys are set.
+
+## Data location
+
+Everything lives under the project root, or under `$CLIPMAKER_HOME` when set:
+
+| Path | Contents |
+|------|----------|
+| `workdir/<video_id>/` | Downloaded sources, transcript caches, `clips.json` (safe to delete; re-created on demand) |
+| `workdir/uploads/<id>/` | Videos and SRTs uploaded from the web UI |
+| `output/<video_id>/` | CLI renders (`<nn>_<slug>.mp4` + `.ass`) |
+| `output/jobs/<id>/` | Web jobs: `job.json`, clips and thumbnails |
+| `.clipmaker/settings.json` | OpenAI key saved from the web UI (`0600`) |
+| `.env` | Your local configuration and secrets |
+
+Whisper models are cached by Hugging Face in `~/.cache/huggingface/`.
+
+## Backup
+
+- What matters: `output/` (your clips and web job history), `.env` and `.clipmaker/` (configuration).
+  `workdir/` is a cache and can be rebuilt by downloading and transcribing again; back up `workdir/uploads/`
+  only if you no longer have the original uploaded files.
+- Stop the server first (jobs write `job.json` while running), then copy, for example:
+  `rsync -a output .env .clipmaker /path/to/backup/` from the project root (or from `$CLIPMAKER_HOME`).
+- To restore, copy the folders back to the same place; finished jobs reappear in the UI on the next start.
+- `.env` and `.clipmaker/settings.json` contain secrets: keep the backup private.
+
+## Limitations
+
+- macOS on Apple Silicon only (mlx-whisper); no Windows/Linux support.
+- Single user, single machine, jobs run one at a time; no accounts or remote access.
+- Without `OPENAI_API_KEY` there is no automatic moment selection (see "Degraded mode without OpenAI").
+- Live streams are rejected; login-gated videos need browser cookies; platform changes can break downloads
+  until `yt-dlp` is updated (`uv lock --upgrade-package yt-dlp && uv sync`).
+- Transcription quality and speed depend on the whisper model and the audio; SRT-derived word timings are
+  approximate.
+- Face tracking is heuristic: very small, profile or occluded faces fall back to a centred crop.
+- No posting or scheduling to social platforms.
