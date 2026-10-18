@@ -16,12 +16,12 @@ Branch: feat/reels-web-sources (from feat/content-studio @ 4438647). Delivery: a
 
 ## Tasks
 
-- [ ] T1 S1 script queries — inline
-- [ ] T2 S4-S5 render: image pan + landscape blur fill + seek offset — inline
-- [ ] T3 S3-S4 webmedia module (YouTube + Commons clients) — inline
-- [ ] T4 S2 S6 batch `web` background — inline
-- [ ] T5 S7 server schema, UI, README — inline
-- [ ] T6 end-to-end check with the real topic — inline
+- [x] T1 S1 script queries — inline — 72c6a9e
+- [x] T2 S4-S5 render: image pan + landscape blur fill + seek offset — inline — 51ad9ef
+- [x] T3 S3-S4 webmedia module (YouTube + Commons clients) — inline — cb2d22c
+- [x] T4 S2 S6 batch `web` background — inline — e1e2933
+- [x] T5 S7 server schema, UI, CLI, README — inline — d2dee86 (also: `web` is now the default background in UI and CLI)
+- [x] T6 end-to-end check with the real topic — inline (1 reel, 46 s, 9 min wall time)
 
 ## Log
 
@@ -29,3 +29,5 @@ Branch: feat/reels-web-sources (from feat/content-studio @ 4438647). Delivery: a
 - L2: diagnosis of job da4aac702962: Pexels-only footage + prompt forbade names ("no brands, no people's names") -> generic clips; music upload existed but unused; Benzema left in June 2023 (not in the 2023-24 squad).
 - L3 (2026-10-18, user): "usa los 2, y dime si un modelo de ia de voz local se puede ejecutar aqui en mi mac, algo bueno de calidad tipo elevenlabs"
 - Routes: all inline (no writer trigger: one dependent chain of units, parent context ample).
+- Checks: `uv run pytest -q` 640 passed; `npm test` 43 passed; `tsc --noEmit` ok; `npm run build` ok. Live probes: Commons search+download ok, yt-dlp search ok, 8 s section download ~16 s.
+- T6 evidence: real reel rendered (1080x1920, exit 0), 7 YouTube sections + 6 Commons photos, no gradient fallback. Seen issues (follow-ups): serial YouTube downloads make a reel take ~9 min; Commons returns loosely related photos (e.g. a politician holding the trophy); captions come from whisper so names are misspelled ('Lüning', 'José Luz'); some sections show another match than the beat.
