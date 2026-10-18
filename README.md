@@ -123,13 +123,18 @@ Other flags: `--clips-file`, `--whisper-model`, `--workdir`, `--output`.
 `--layout auto|single|split` (default `auto`; "Diseño vertical" in the web app) only affects
 9:16 output; 1:1, 4:5 and 16:9 ignore it.
 
+The decision is made per shot, so an edited podcast that cuts between a solo shot and a
+side-by-side shot switches layout at the cuts. A shot is split when two faces are side by side
+in most of it; short face dropouts are voted away and layout runs shorter than 1 s are merged
+into their neighbours, so the layout does not flicker.
+
 - `single`: one face-tracked crop that follows the active speaker (the previous behaviour).
-- `split`: two people stacked, the person on the left of the source on top and the one on the
-  right at the bottom, each crop tracking its own face, separated by a 16 px black divider
-  stripe; captions are centred vertically on the divider. Falls back to `single` when two
-  people are never visible together.
-- `auto`: `split` for a clip when two stable faces are visible together for at least 60% of
-  it, otherwise `single`.
+- `split` shots: two people stacked, the person on the left of the source on top and the one on
+  the right at the bottom, each crop tracking its own face, separated by a 16 px black divider
+  stripe; captions are centred on the divider during those shots and return to their normal
+  position on single shots.
+- `auto`: splits the shots where both people are visible together in at least 60% of the shot.
+- `split`: also splits shots with more face dropouts (40%), but never a shot with one person.
 
 ### Caption presets
 

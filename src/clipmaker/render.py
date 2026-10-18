@@ -61,7 +61,7 @@ class SplitPanel:
     crop_w: int
     crop_h: int
     x_expr: str
-    y: int
+    y: int | str  # constant, or an ffmpeg expression of ``t``
 
 
 def split_filter(
@@ -81,7 +81,8 @@ def split_filter(
     pad_color = "0x" + color.lstrip("#")
 
     def chain(p: SplitPanel) -> str:
-        f = f"crop=w={p.crop_w}:h={p.crop_h}:x='{p.x_expr}':y={p.y},scale={out_w}:{panel_h}:flags=lanczos,setsar=1"
+        y = f"'{p.y}'" if isinstance(p.y, str) else p.y
+        f = f"crop=w={p.crop_w}:h={p.crop_h}:x='{p.x_expr}':y={y},scale={out_w}:{panel_h}:flags=lanczos,setsar=1"
         if zoom_expr:
             f += "," + zoom_filter(out_w, panel_h, zoom_expr) + ",setsar=1"
         return f
@@ -91,6 +92,16 @@ def split_filter(
         f"[sp0]{chain(top)},pad={out_w}:{panel_h + divider}:0:0:color={pad_color}[top];"
         f"[sp1]{chain(bottom)}[bot];"
         "[top][bot]vstack=inputs=2,setsar=1"
+    )
+
+
+def layout_filter(single: str, pair: str, split_ranges: list[tuple[float, float]]) -> str:
+    """Per-shot layout: the single crop chain and the split graph both run, and the split frame
+    is overlaid only during ``split_ranges`` (seconds of output time)."""
+    enable = "+".join(f"between(t,{a:g},{b:g})" for a, b in split_ranges)
+    return (
+        f"split=2[ly0][ly1];[ly0]{single}[single];[ly1]{pair}[pair];"
+        f"[single][pair]overlay=0:0:enable='{enable}'"
     )
 
 

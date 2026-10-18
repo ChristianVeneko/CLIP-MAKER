@@ -5,15 +5,17 @@ import pytest
 
 from clipmaker.captions import build_captions
 from clipmaker.cropping import interpolate
-from clipmaker.framing import plan_framing, plan_split
+from clipmaker.framing import plan_framing, plan_layout
 from clipmaker.layout import (
     AUTO_MIN_COVERAGE,
     DIVIDER_PX,
     FORCED_MIN_COVERAGE,
     panel_crop,
     pick_split_pair,
+    shot_segments,
     split_panels,
     split_threshold,
+    two_people_flags,
 )
 from clipmaker.speaker import FaceObs, Track
 from clipmaker.subtitles import Word
@@ -109,26 +111,48 @@ def two_people(n, right_until=None):
     return out
 
 
-class TestPlanSplit:
-    def test_auto_splits_two_stable_people_and_tracks_each_one(self):
+class TestPlanLayout:
+    def test_two_stable_people_split_the_whole_clip_and_each_is_tracked(self):
         n, fps = 30, 6.0
         times = [i / fps for i in range(n)]
-        plan, info = plan_split(times, two_people(n), 1920, 1080, 1080, 1920, 5.0, fps, AUTO_MIN_COVERAGE)
-        assert plan is not None and info["split"] is True
+        plan, info = plan_layout(times, two_people(n), 1920, 1080, 1080, 1920, 5.0, fps, AUTO_MIN_COVERAGE)
+        assert plan is not None and plan.split_ranges == [(0.0, 5.0)]
         top, bottom = plan.panels
-        assert abs(interpolate(top.keypoints, 2.0) + top.crop_w / 2 - 480) < 5
-        assert abs(interpolate(bottom.keypoints, 2.0) + bottom.crop_w / 2 - 1440) < 5
+        assert abs(interpolate(top.x_keypoints, 2.0) + top.crop_w / 2 - 480) < 5
+        assert abs(interpolate(bottom.x_keypoints, 2.0) + bottom.crop_w / 2 - 1440) < 5
         assert plan.panel_h * 2 + plan.divider == 1920
 
-    def test_auto_falls_back_when_the_second_person_leaves_early(self):
+    def test_alternating_shots_split_only_the_two_person_shot(self):
+        fps = 6.0
+        solo = [[face(960, w=400, h=480, seed=i)] for i in range(18)]  # 0-3 s full-frame single person
+        duo = two_people(18)  # 3-6 s side by side
+        samples = solo + duo + solo
+        times = [i / fps for i in range(len(samples))]
+        plan, info = plan_layout(times, samples, 1920, 1080, 1080, 1920, 9.0, fps, AUTO_MIN_COVERAGE)
+        assert plan is not None and len(plan.split_ranges) == 1
+        a, b = plan.split_ranges[0]
+        assert abs(a - 3.0) < 0.25 and abs(b - 6.0) < 0.25
+        top, bottom = plan.panels
+        assert abs(interpolate(top.x_keypoints, 4.5) + top.crop_w / 2 - 480) < 5
+        assert abs(interpolate(bottom.x_keypoints, 4.5) + bottom.crop_w / 2 - 1440) < 5
+        assert info["shots"] == 3
+
+    def test_forced_split_never_splits_a_single_person_shot(self):
+        fps = 6.0
+        samples = [[face(960, w=400, h=480, seed=i)] for i in range(30)]
+        times = [i / fps for i in range(30)]
+        plan, _ = plan_layout(times, samples, 1920, 1080, 1080, 1920, 5.0, fps, FORCED_MIN_COVERAGE)
+        assert plan is None
+
+    def test_second_person_seen_only_briefly_does_not_split(self):
         n, fps = 30, 6.0
         times = [i / fps for i in range(n)]
-        plan, info = plan_split(times, two_people(n, right_until=10), 1920, 1080, 1080, 1920, 5.0, fps, AUTO_MIN_COVERAGE)
-        assert plan is None and info["split"] is False
+        plan, _ = plan_layout(times, two_people(n, right_until=4), 1920, 1080, 1080, 1920, 5.0, fps, AUTO_MIN_COVERAGE)
+        assert plan is None
 
     def test_no_faces_no_split(self):
         times = [i / 6 for i in range(12)]
-        plan, _ = plan_split(times, [[] for _ in times], 1920, 1080, 1080, 1920, 2.0, 6.0, FORCED_MIN_COVERAGE)
+        plan, _ = plan_layout(times, [[] for _ in times], 1920, 1080, 1080, 1920, 2.0, 6.0, FORCED_MIN_COVERAGE)
         assert plan is None
 
     def test_single_layout_framing_unchanged(self):
@@ -137,6 +161,29 @@ class TestPlanSplit:
         times = [i / fps for i in range(n)]
         kps, info = plan_framing(times, two_people(n), src_w=1920, crop_w=606, duration=5.0, sample_fps=fps)
         assert info["backend"] == "speaker" and info["tracks"] == 2
+
+
+class TestShotSegments:
+    def test_flags_need_two_horizontally_separated_faces(self):
+        assert two_people_flags([[face(480), face(1440)], [face(960)], [], [face(900), face(960)]]) == [
+            True, False, False, False,
+        ]  # fmt: skip
+
+    def test_segments_follow_the_shots(self):
+        flags = [False] * 12 + [True] * 12 + [False] * 12
+        assert shot_segments(flags, 6.0, AUTO_MIN_COVERAGE) == [(0, 12, False), (12, 24, True), (24, 36, False)]
+
+    def test_short_dropout_does_not_flip_the_layout(self):
+        flags = [True] * 10 + [False] * 2 + [True] * 10
+        assert shot_segments(flags, 6.0, AUTO_MIN_COVERAGE) == [(0, 22, True)]
+
+    def test_short_blip_does_not_split(self):
+        flags = [False] * 10 + [True] * 2 + [False] * 10
+        assert shot_segments(flags, 6.0, FORCED_MIN_COVERAGE) == [(0, 22, False)]
+
+    def test_shot_shorter_than_the_minimum_is_absorbed(self):
+        flags = [False] * 12 + [True] * 4 + [False] * 12  # 0.67 s two-person shot
+        assert shot_segments(flags, 6.0, AUTO_MIN_COVERAGE, min_shot_s=1.0) == [(0, 28, False)]
 
 
 def fake_measure(preset, text, size):
@@ -170,3 +217,38 @@ class TestCenteredCaptions:
     def test_default_anchor_unchanged(self):
         ys = text_ys(build_captions(WORDS, "mozi", 1080, 1920, measure=fake_measure))
         assert ys and abs(max(ys) - 1920 * 0.72) < 60  # last line at the preset anchor
+
+
+class TestCaptionCenterRanges:
+    def test_only_chunks_inside_the_ranges_are_centred(self):
+        words = [Word("uno", 0.0, 0.5), Word("dos.", 0.5, 1.0), Word("tres", 3.0, 3.5), Word("cuatro.", 3.5, 4.0)]
+        ass = build_captions(
+            words, "mozi", 1080, 1920, measure=fake_measure, center_y=960, center_ranges=[(2.5, 5.0)]
+        )
+        by_start = {}
+        for line in ass.splitlines():
+            if line.startswith("Dialogue: 1,"):
+                start = line.split(",")[1]
+                by_start.setdefault(start, []).append(float(re.search(r"\\pos\([\d.]+,([\d.]+)\)", line).group(1)))
+        early = [y for k, ys in by_start.items() if k < "0:00:02.00" for y in ys]
+        late = [y for k, ys in by_start.items() if k >= "0:00:02.00" for y in ys]
+        assert early and late
+        assert max(early) > 1200  # normal anchor (lower third)
+        assert all(abs(y - 960) < 80 for y in late)  # centred on the divider
+
+    def test_center_y_without_ranges_centres_everything(self):
+        ys = text_ys(build_captions(WORDS, "mozi", 1080, 1920, measure=fake_measure, center_y=960))
+        assert all(abs(y - 960) < 80 for y in ys)
+
+    def test_chunk_crossing_a_layout_boundary_is_split_there(self):
+        words = [Word("uno", 2.0, 2.3), Word("dos", 2.3, 2.6), Word("tres", 2.6, 2.9)]  # one chunk
+        ass = build_captions(words, "mozi", 1080, 1920, measure=fake_measure, center_y=960, center_ranges=[(2.5, 5.0)])
+        rows = [
+            (line.split(",")[1], float(re.search(r"\\pos\([\d.]+,([\d.]+)\)", line).group(1)), line)
+            for line in ass.splitlines()
+            if line.startswith("Dialogue: 1,")
+        ]
+        tres = [y for _, y, line in rows if "TRES" in line]
+        uno = [y for _, y, line in rows if "UNO" in line]
+        assert tres and all(abs(y - 960) < 80 for y in tres)
+        assert uno and all(y > 1200 for y in uno)

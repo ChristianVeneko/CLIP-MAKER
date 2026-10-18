@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from statistics import median
 
 from . import cropping
-from .layout import DIVIDER_PX, panel_crop, pick_split_pair, split_panels, track_size
+from .layout import (
+    DIVIDER_PX,
+    panel_crop,
+    panel_y,
+    pick_split_pair,
+    shot_segments,
+    split_panels,
+    track_size,
+    two_people_flags,
+)
 from .speaker import (
     FaceObs,
     Track,
@@ -69,22 +79,57 @@ def plan_framing(
 
 @dataclass(frozen=True)
 class PanelPlan:
-    """One split panel: a fixed-size source crop at height ``y`` whose x follows ``keypoints``."""
+    """One split panel: a fixed-size source crop whose x and y follow piecewise-linear keypoints
+    (they jump at shot boundaries)."""
 
     crop_w: int
     crop_h: int
-    y: int
-    keypoints: list[tuple[float, float]]
+    x_keypoints: list[tuple[float, float]]
+    y_keypoints: list[tuple[float, float]]
 
 
 @dataclass(frozen=True)
-class SplitPlan:
+class LayoutPlan:
     panels: tuple[PanelPlan, PanelPlan]  # (top, bottom)
     panel_h: int
     divider: int
+    split_ranges: list[tuple[float, float]]  # clip-local seconds shown as split; the rest is single
 
 
-def plan_split(
+def _boundary(times: list[float], i: int, duration: float) -> float:
+    if i <= 0:
+        return 0.0
+    if i >= len(times):
+        return duration
+    return round((times[i - 1] + times[i]) / 2, 3)
+
+
+def _panel_track(
+    values: list[float | None], segments: list[tuple[int, int]], n: int
+) -> tuple[list[float], list[bool]]:
+    """Per-sample values defined inside ``segments``; elsewhere hold the next segment's first
+    value (or the last one) so the hidden single-layout stretches never pan. Cuts at boundaries."""
+    out: list[float | None] = list(values)
+    cuts = [False] * n
+    for a, b in segments:
+        cuts[a] = a > 0
+        if b < n:
+            cuts[b] = True
+    nxt: float | None = None
+    for i in range(n - 1, -1, -1):
+        if out[i] is None:
+            out[i] = nxt
+        else:
+            nxt = out[i]
+    prev: float | None = None
+    for i in range(n):
+        if out[i] is None:
+            out[i] = prev
+        prev = out[i]
+    return [float(v) for v in out], cuts  # type: ignore[arg-type]
+
+
+def plan_layout(
     times: list[float],
     samples: list[list[FaceObs]],
     src_w: int,
@@ -96,22 +141,47 @@ def plan_split(
     min_coverage: float,
     divider: int = DIVIDER_PX,
     step: float = 0.5,
-) -> tuple[SplitPlan | None, dict]:
-    """Plan a two-person split (top = left person, bottom = right person), or ``None`` when two
-    people are not visible together in at least ``min_coverage`` of the samples."""
+) -> tuple[LayoutPlan | None, dict]:
+    """Per-shot split planning: shots where two people are side by side for at least
+    ``min_coverage`` of the shot are split (top = left person, bottom = right person); every
+    other shot keeps the single active-speaker crop. ``None`` when no shot splits."""
     n = len(samples)
-    tracks = _tracks(samples, sample_fps)
-    pair = pick_split_pair(tracks, n, min_coverage)
-    info = {"split": pair is not None, "tracks": len(tracks)}
-    if pair is None:
+    shots = shot_segments(two_people_flags(samples), sample_fps, min_coverage)
+    info: dict = {"shots": len(shots), "split_shots": 0}
+    pairs: list[tuple[int, int, tuple[Track, Track]]] = []
+    for a, b, split in shots:
+        if not split:
+            continue
+        pair = pick_split_pair(_tracks(samples[a:b], sample_fps), b - a, min_coverage)
+        if pair is not None:
+            pairs.append((a, b, pair))
+    info["split_shots"] = len(pairs)
+    if not pairs:
         return None, info
     panel_h, divider = split_panels(out_w, out_h, divider)
+    segments = [(a, b) for a, b, _ in pairs]
     panels = []
-    for t in pair:
-        face_h, face_cy, face_cx = track_size(t)
-        crop_w, crop_h, y = panel_crop(face_h, face_cy, src_w, src_h, out_w, panel_h)
-        raw = [t.obs[i].cx if i in t.obs else None for i in range(n)]
-        xs = cropping.smooth_centers(raw, face_cx, window=max(3, int(sample_fps) | 1), deadzone=src_w * 0.03)
-        crop_xs = cropping.centers_to_crop_x(xs, src_w, crop_w)
-        panels.append(PanelPlan(crop_w, crop_h, y, cropping.build_keypoints(times, crop_xs, duration, step=step)))
-    return SplitPlan((panels[0], panels[1]), panel_h, divider), info
+    for k in (0, 1):
+        face_h = median(track_size(pair[k])[0] for _, _, pair in pairs)
+        crop_w, crop_h, _ = panel_crop(face_h, src_h / 2, src_w, src_h, out_w, panel_h)
+        xs: list[float | None] = [None] * n
+        ys: list[float | None] = [None] * n
+        for a, b, pair in pairs:
+            t = pair[k]
+            _, face_cy, face_cx = track_size(t)
+            raw = [t.obs[i].cx if i in t.obs else None for i in range(b - a)]
+            seg_x = cropping.smooth_centers(raw, face_cx, window=max(3, int(sample_fps) | 1), deadzone=src_w * 0.03)
+            xs[a:b] = cropping.centers_to_crop_x(seg_x, src_w, crop_w)
+            ys[a:b] = [panel_y(face_cy, crop_h, src_h)] * (b - a)
+        x_vals, cuts = _panel_track(xs, segments, n)
+        y_vals, _ = _panel_track(ys, segments, n)
+        panels.append(
+            PanelPlan(
+                crop_w,
+                crop_h,
+                cropping.build_cut_keypoints(times, x_vals, cuts, duration, step=step),
+                cropping.build_cut_keypoints(times, y_vals, cuts, duration, step=step),
+            )
+        )
+    ranges = [(_boundary(times, a, duration), _boundary(times, b, duration)) for a, b in segments]
+    return LayoutPlan((panels[0], panels[1]), panel_h, divider, ranges), info
