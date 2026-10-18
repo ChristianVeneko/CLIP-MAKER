@@ -1,0 +1,31 @@
+# Reels web sources
+
+Objective: reels about real topics show real footage (YouTube highlight clips + Wikimedia Commons photos) instead of generic stock.
+Branch: feat/reels-web-sources (from feat/content-studio @ 4438647). Delivery: ask-on-risk. Runner: `uv run pytest -q`, `npm --prefix web test`.
+
+## Specs
+
+- S1. The script writer may name real people, teams, places and events: each beat gets a `video_query` (a YouTube search, e.g. a highlights search with names and year) and a `photo_query` (a Wikimedia Commons search, names first), besides the generic English `keyword` kept for Pexels. Scripts cached before this change (without these fields) still load.
+- S2. New reel background `web` ("usa los 2"): every beat looks for YouTube clips and Wikimedia photos with its queries and alternates them across its shots; when one source has nothing it uses the other, then Pexels (only when `PEXELS_API_KEY` is set), then the generated gradient.
+- S3. YouTube clips: search with yt-dlp, skip live streams and videos that are too short or too long, download only a short section (not the whole video), never reuse the same section twice in one batch.
+- S4. Wikimedia photos: Commons API, bitmap files only, downloads only from Wikimedia hosts over https, size-capped; rendered with a slow pan (Ken Burns) so the shot moves.
+- S5. Landscape footage (YouTube is 16:9) is shown fitted over a blurred copy of itself instead of a hard centre crop.
+- S6. Credits of every reel list the YouTube and Commons pages used, like the Pexels ones.
+- S7. The web UI offers the new background ("Internet: YouTube + fotos") and needs no API key for it; README documents it, including that YouTube footage is copyrighted (personal use; publishing may get muted/removed).
+- Assumption: no bundled music library in this feature (music upload already exists); offered as follow-up.
+
+## Tasks
+
+- [ ] T1 S1 script queries — inline
+- [ ] T2 S4-S5 render: image pan + landscape blur fill + seek offset — inline
+- [ ] T3 S3-S4 webmedia module (YouTube + Commons clients) — inline
+- [ ] T4 S2 S6 batch `web` background — inline
+- [ ] T5 S7 server schema, UI, README — inline
+- [ ] T6 end-to-end check with the real topic — inline
+
+## Log
+
+- L1 (2026-10-18, user): "mira el creador de reels lo quiero mejor, me gustaria que tuviera otras fuentes de imagens/videos o buscarlo de internet directo porque ahi hice uno de el camino del real madrid en la champions del 2024, pero no me gusto mucho el resultado, me gustria poner musica, etc ademas me hubiera gustado que tuviera imagenes de esos partidos, videos de beenzema, las celebraciones, etc revisa ahi el work"
+- L2: diagnosis of job da4aac702962: Pexels-only footage + prompt forbade names ("no brands, no people's names") -> generic clips; music upload existed but unused; Benzema left in June 2023 (not in the 2023-24 squad).
+- L3 (2026-10-18, user): "usa los 2, y dime si un modelo de ia de voz local se puede ejecutar aqui en mi mac, algo bueno de calidad tipo elevenlabs"
+- Routes: all inline (no writer trigger: one dependent chain of units, parent context ample).

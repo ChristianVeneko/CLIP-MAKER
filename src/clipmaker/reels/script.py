@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..selection import language_name
 
@@ -20,6 +20,16 @@ MAX_ATTEMPTS = 2
 class Beat(BaseModel):
     text: str = Field(description="One or two spoken sentences for this beat")
     keyword: str = Field(description="2-4 English words describing stock footage for this beat")
+    video_query: str = Field(description="YouTube search that finds real footage of this beat (names, event, year)")
+    photo_query: str = Field(description="Wikimedia Commons search for a real photo of this beat (names first)")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data):
+        """Scripts cached before the web queries existed have no queries: search nothing for them."""
+        if isinstance(data, dict):
+            data = {"video_query": "", "photo_query": "", **data}
+        return data
 
 
 class ReelScript(BaseModel):
@@ -68,6 +78,14 @@ def segment_keywords(script: ReelScript) -> list[str]:
     return [beats[0], *beats, beats[-1]]
 
 
+def segment_queries(script: ReelScript) -> list[tuple[str, str]]:
+    """(video_query, photo_query) per spoken segment, mapped like :func:`segment_keywords`."""
+    beats = [(b.video_query.strip(), b.photo_query.strip()) for b in script.beats]
+    if not beats:
+        return [(script.title, script.title)] * 2
+    return [beats[0], *beats, beats[-1]]
+
+
 def script_problems(script: ReelScript) -> list[str]:
     """Human-readable reasons why a script is unusable (empty list when it is fine)."""
     problems = []
@@ -104,6 +122,11 @@ def build_script_prompt(count: int, language: str) -> str:
         f"- `beats`: {MIN_BEATS} to {MAX_BEATS} short beats that deliver concrete, accurate facts.\n"
         "- `keyword` of each beat: 2-4 English words describing generic stock footage that fits the beat "
         "(e.g. 'ocean waves aerial'); no brands, no people's names, no text.\n"
+        "- `video_query` of each beat: a YouTube search that finds REAL footage of exactly that moment. Use "
+        "real names of people, teams, places, events and the year (e.g. 'Joselu goles Bayern semifinal 2024 "
+        "resumen'); add 'highlights' or 'resumen' for sports.\n"
+        "- `photo_query` of each beat: 1-4 words for a Wikimedia Commons photo search, real names first "
+        "(e.g. 'Joselu Real Madrid', 'Wembley Stadium'); no years, no verbs.\n"
         "- `closing`: a satisfying payoff or a short call to follow.\n"
         "- Plain spoken text only: no emojis, hashtags, stage directions or markdown.\n"
         "- The scripts must not repeat each other's angle."

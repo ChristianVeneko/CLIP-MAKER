@@ -102,3 +102,31 @@ def test_generate_scripts_without_key_is_explicit(monkeypatch):
 def test_segment_keywords_maps_hook_and_closing_to_neighbour_beats():
     s = make_script(beats=3)
     assert sc.segment_keywords(s) == ["keyword 0", "keyword 0", "keyword 1", "keyword 2", "keyword 2"]
+
+
+def test_beats_carry_real_world_queries_for_video_and_photo_search():
+    b = sc.Beat(text="t", keyword="football goal", video_query="Joselu goles Bayern 2024 resumen", photo_query="Joselu")
+    assert (b.video_query, b.photo_query) == ("Joselu goles Bayern 2024 resumen", "Joselu")
+    schema = sc.Beat.model_json_schema()
+    assert {"video_query", "photo_query"} <= set(schema["required"])  # strict outputs: the model must fill them
+    assert all("default" not in p for p in schema["properties"].values())
+
+
+def test_scripts_cached_before_the_queries_existed_still_load():
+    old = {"text": "t", "keyword": "football goal"}
+    b = sc.Beat(**old)
+    assert (b.video_query, b.photo_query) == ("", "")
+
+
+def test_segment_queries_follow_the_keyword_mapping():
+    s = make_script(beats=3)
+    for i, b in enumerate(s.beats):
+        b.video_query, b.photo_query = f"v{i}", f"p{i}"
+    assert sc.segment_queries(s) == [("v0", "p0"), ("v0", "p0"), ("v1", "p1"), ("v2", "p2"), ("v2", "p2")]
+
+
+def test_prompt_allows_real_names_in_queries_but_not_in_stock_keywords():
+    p = sc.build_script_prompt(2, "es")
+    assert "video_query" in p and "photo_query" in p
+    assert "real names" in p  # players, teams, events, years
+    assert "no brands, no people's names" in p  # still true for the generic stock keyword
