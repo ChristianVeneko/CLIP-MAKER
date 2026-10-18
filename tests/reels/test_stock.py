@@ -100,3 +100,19 @@ def test_pexels_key_from_env(monkeypatch):
     assert stock.pexels_key() is None
     monkeypatch.setenv("PEXELS_API_KEY", "  abc ")
     assert stock.pexels_key() == "abc"
+
+
+def test_redirects_stay_on_trusted_hosts_and_drop_the_key_across_hosts():
+    import urllib.error
+    import urllib.request
+
+    from clipmaker.reels.stock import SafeRedirectHandler
+
+    handler = SafeRedirectHandler()
+    req = urllib.request.Request("https://api.pexels.com/videos/search?q=x", headers={"Authorization": "k"})
+    with pytest.raises(urllib.error.HTTPError):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://evil.example/steal")
+    same = handler.redirect_request(req, None, 302, "Found", {}, "https://api.pexels.com/videos/search?page=2")
+    assert same.get_header("Authorization") == "k"
+    other = handler.redirect_request(req, None, 302, "Found", {}, "https://videos.pexels.com/file.mp4")
+    assert other.get_header("Authorization") is None

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -91,9 +92,24 @@ def match_clips(keywords: list[str], candidates: dict[str, list[StockClip]], use
     return out
 
 
+class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to trusted https hosts, and never carry the API key to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not safe_download_url(newurl):
+            raise urllib.error.HTTPError(newurl, code, "Redirect to an untrusted host refused.", headers, fp)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+_opener = urllib.request.build_opener(SafeRedirectHandler)
+
+
 def _urllib_fetch(url: str, headers: dict, limit: int) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "clipmaker", **headers})
-    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - https-only, checked by callers
+    with _opener.open(req, timeout=60) as resp:  # noqa: S310 - https-only, checked by callers
         data = resp.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Pexels response is larger than allowed.")
