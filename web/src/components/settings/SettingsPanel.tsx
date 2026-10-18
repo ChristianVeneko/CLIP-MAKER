@@ -1,5 +1,6 @@
 import type { AppConfig, JobSettings, UploadedSrt } from "../../api/types";
 import { CLIP_LENGTH_LABELS, GENRE_LABELS, languageLabel } from "../../lib/labels";
+import { LAYOUT_OPTIONS, layoutHint } from "../../lib/layout";
 import { AspectSelect } from "./AspectSelect";
 import { CaptionGallery } from "./CaptionGallery";
 import { ChipGroup } from "./ChipGroup";
@@ -100,6 +101,10 @@ export function SettingsPanel({ config, settings, duration, srtBusy, srtError, o
 
         <Field label="Relación de aspecto" id="aspect">
           <AspectSelect id="aspect" value={settings.aspect_ratio} options={config.aspect_ratios} onChange={(aspect_ratio) => onChange({ aspect_ratio })} />
+        </Field>
+
+        <Field label="Diseño vertical" hint={layoutHint(settings.aspect_ratio)}>
+          <Segmented label="Diseño vertical" value={settings.layout} onChange={(layout) => onChange({ layout })} options={LAYOUT_OPTIONS} />
         </Field>
 
         <Field label="Idioma" id="language">

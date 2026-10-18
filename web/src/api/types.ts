@@ -1,5 +1,7 @@
 export type ModelTier = "powerful" | "light";
 export type AspectRatio = "9:16" | "1:1" | "4:5" | "16:9";
+/** Vertical (9:16) framing; other aspect ratios ignore it. */
+export type Layout = "auto" | "single" | "split";
 
 export interface CaptionPreset {
   id: string;
@@ -88,6 +90,7 @@ export interface JobSettings {
   /** Selected window in seconds; null means the whole video. */
   time_range: [number, number] | null;
   aspect_ratio: AspectRatio;
+  layout: Layout;
   language: string;
   srt: UploadedSrt | null;
   caption_style: string;

@@ -59,3 +59,16 @@ def test_serve_command_parses_defaults():
     assert (args.command, args.host, args.port) == ("serve", "127.0.0.1", 8000)
     args = build_parser().parse_args(["serve", "--port", "9000", "--workdir", "w"])
     assert args.port == 9000 and str(args.workdir) == "w"
+
+
+def test_layout_flag():
+    assert options_from_args(parse()).layout == "auto"
+    assert options_from_args(parse("--layout", "split")).layout == "split"
+    assert options_from_args(parse("--layout", "single", "--aspect-ratio", "1:1")).layout == "single"
+    with pytest.raises(SystemExit):
+        parse("--layout", "grid")
+
+
+def test_render_subcommand_accepts_layout():
+    args = build_parser().parse_args(["render", "vid", "--layout", "single"])
+    assert options_from_args(args).layout == "single"

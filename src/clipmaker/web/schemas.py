@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from ..moments import extract_ranges
-from ..options import CLIP_LENGTH_RANGES, AspectRatio, ClipLength, Genre, JobOptions, ModelTier
+from ..options import CLIP_LENGTH_RANGES, AspectRatio, ClipLength, Genre, JobOptions, Layout, ModelTier
 from ..selection import fits_single_clip
 
 
@@ -46,6 +46,7 @@ class CreateJobRequest(BaseModel):
     specific_moments: str = ""
     time_range: tuple[float, float] | None = None
     aspect_ratio: AspectRatio = "9:16"
+    layout: Layout = "auto"
     language: str = "auto"
     srt_upload_id: str | None = None
     caption_style: str = "mozi"
@@ -78,7 +79,7 @@ def build_options(
         return JobOptions(
             selector_model_tier=req.model_tier, genre=req.genre, clip_length=req.clip_length,
             max_clips=req.max_clips, auto_zoom=req.auto_zoom, specific_moments=req.specific_moments,
-            time_range=req.time_range, aspect_ratio=req.aspect_ratio, language=req.language,
+            time_range=req.time_range, aspect_ratio=req.aspect_ratio, layout=req.layout, language=req.language,
             srt_path=srt_path, caption_style=req.caption_style,
         )  # fmt: skip
     except ValidationError as exc:

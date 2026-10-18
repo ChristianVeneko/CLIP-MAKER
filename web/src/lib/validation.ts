@@ -13,6 +13,7 @@ export function defaultSettings(): JobSettings {
     specific_moments: "",
     time_range: null,
     aspect_ratio: "9:16",
+    layout: "auto",
     language: "auto",
     srt: null,
     caption_style: "mozi",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 import unicodedata
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -51,6 +52,46 @@ def vertical_filter(
     if zoom_expr:
         f += "," + zoom_filter(out_w, out_h, zoom_expr) + ",setsar=1"
     return f
+
+
+@dataclass(frozen=True)
+class SplitPanel:
+    """Source crop of one split panel; ``x_expr`` is an ffmpeg expression of ``t``."""
+
+    crop_w: int
+    crop_h: int
+    x_expr: str
+    y: int
+
+
+def split_filter(
+    panels: list[SplitPanel],
+    out_w: int,
+    panel_h: int,
+    divider: int,
+    color: str,
+    zoom_expr: str | None = None,
+) -> str:
+    """Two face-tracked crops stacked vertically (top, bottom) with a divider stripe between them.
+
+    The divider is the top panel padded at the bottom with ``color``; the graph has a single
+    input and output, so it works as a ``-vf`` script and further filters can be appended.
+    """
+    top, bottom = panels
+    pad_color = "0x" + color.lstrip("#")
+
+    def chain(p: SplitPanel) -> str:
+        f = f"crop=w={p.crop_w}:h={p.crop_h}:x='{p.x_expr}':y={p.y},scale={out_w}:{panel_h}:flags=lanczos,setsar=1"
+        if zoom_expr:
+            f += "," + zoom_filter(out_w, panel_h, zoom_expr) + ",setsar=1"
+        return f
+
+    return (
+        "split=2[sp0][sp1];"
+        f"[sp0]{chain(top)},pad={out_w}:{panel_h + divider}:0:0:color={pad_color}[top];"
+        f"[sp1]{chain(bottom)}[bot];"
+        "[top][bot]vstack=inputs=2,setsar=1"
+    )
 
 
 def fit_filter(src_w: int, src_h: int, out_w: int, out_h: int, zoom_expr: str | None = None) -> str:

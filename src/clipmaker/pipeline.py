@@ -10,10 +10,11 @@ from pathlib import Path
 from . import cropping
 from .captions import FONTS_DIR, build_captions
 from .detection import probe_video, sample_faces
-from .framing import plan_framing
+from .framing import plan_framing, plan_split
+from .layout import DIVIDER_COLOR, split_threshold
 from .moments import extract_ranges
 from .options import JobOptions
-from .render import fit_filter, render_clip, slugify, vertical_filter
+from .render import SplitPanel, fit_filter, render_clip, slugify, split_filter, vertical_filter
 from .selection import (
     Clip,
     Segment,
@@ -161,18 +162,32 @@ def render_clips(
             triggers = zoom_triggers(rebase_words(words, clip.start, clip.end), duration)
             zoom_expr = zoom_expression(zoom_keyframes(triggers, duration))
             print(f"[render]   auto-zoom: {len(triggers)} punch-in(s)")
+        split = None
         if needs_crop:
             times, samples, backend = sample_faces(source, seek, seek_end, sample_fps)
-            keypoints, info = plan_framing(times, samples, src_w, crop_w, duration, sample_fps)
-            found = sum(bool(s) for s in samples)
-            print(
-                f"[render]   faces ({backend}): {found}/{len(samples)} samples, {info['tracks']} track(s), "
-                f"{info['speaker_switches']} speaker switch(es), {info['cuts']} hard cut(s)"
-            )
-            vf = vertical_filter(crop_w, src_h, cropping.crop_x_expression(keypoints), out_w, out_h, zoom_expr)
+            threshold = split_threshold(options.layout, options.aspect_ratio)
+            if threshold is not None:
+                split, sinfo = plan_split(times, samples, src_w, src_h, out_w, out_h, duration, sample_fps, threshold)
+                print(f"[render]   layout {options.layout}: {'split' if split else 'single'} ({sinfo['tracks']} track(s))")
+            if split is not None:
+                panels = [
+                    SplitPanel(p.crop_w, p.crop_h, cropping.crop_x_expression(p.keypoints), p.y) for p in split.panels
+                ]
+                vf = split_filter(panels, out_w, split.panel_h, split.divider, DIVIDER_COLOR, zoom_expr)
+            else:
+                keypoints, info = plan_framing(times, samples, src_w, crop_w, duration, sample_fps)
+                found = sum(bool(s) for s in samples)
+                print(
+                    f"[render]   faces ({backend}): {found}/{len(samples)} samples, {info['tracks']} track(s), "
+                    f"{info['speaker_switches']} speaker switch(es), {info['cuts']} hard cut(s)"
+                )
+                vf = vertical_filter(crop_w, src_h, cropping.crop_x_expression(keypoints), out_w, out_h, zoom_expr)
         else:
             vf = fit_filter(src_w, src_h, out_w, out_h, zoom_expr)
-        ass_text = build_captions(words, options.caption_style, out_w, out_h, clip_start=clip.start, clip_end=clip.end)
+        ass_text = build_captions(
+            words, options.caption_style, out_w, out_h, clip_start=clip.start, clip_end=clip.end,
+            center_y=split.panel_h + split.divider / 2 if split is not None else None,
+        )  # fmt: skip
         if ass_text is not None:
             ass.write_text(ass_text, encoding="utf-8")
         render_clip(
