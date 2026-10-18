@@ -116,6 +116,47 @@ export interface Clip {
   video_url: string;
   thumbnail_url: string;
   download_url: string;
+  /** Number of successful edits; 0 for the original render. */
+  version: number;
+  /** State of the latest edit of this clip, or null if it was never edited. */
+  edit: ClipEdit | null;
+}
+
+export type ClipEditStatus = "queued" | "running" | "done" | "failed";
+
+export interface ClipEdit {
+  status: ClipEditStatus;
+  percent: number;
+  message: string;
+  error: string | null;
+}
+
+/** One caption word of a clip; ``i`` is its index in the job's transcript. */
+export interface ClipWord {
+  i: number;
+  text: string;
+  original: string;
+  start: number;
+  end: number;
+}
+
+export interface ClipEditLimits {
+  /** Source-time range a clip may use; null when the source length is unknown. */
+  bounds: [number, number] | null;
+  min_duration: number;
+  max_duration: number;
+}
+
+export interface ClipWordsResponse extends ClipEditLimits {
+  /** False for jobs made before the editor: words become editable after the first re-render. */
+  available: boolean;
+  words: ClipWord[];
+}
+
+export interface ClipEditBody {
+  start: number;
+  end: number;
+  words: { i: number; text: string }[];
 }
 
 export interface JobSummary {

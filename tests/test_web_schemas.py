@@ -76,3 +76,11 @@ def test_layout_maps_to_job_options():
     assert build_options(req(layout="split"), has_api_key=True).layout == "split"
     with pytest.raises(Exception):
         req(layout="grid")
+
+
+def test_clip_edit_request_maps_words_to_overrides():
+    from clipmaker.web.schemas import ClipEditRequest
+
+    req = ClipEditRequest(start=1.5, end=9.0, words=[{"i": 3, "text": "hola"}, {"i": 3, "text": "adiós"}, {"i": 0, "text": ""}])
+    assert req.overrides() == {3: "adiós", 0: ""}
+    assert ClipEditRequest(start=0, end=5).overrides() == {}

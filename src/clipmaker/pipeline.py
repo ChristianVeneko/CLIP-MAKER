@@ -142,64 +142,98 @@ def render_clips(
 ) -> list[Path]:
     """Render clips. Clip/word times are in source time; ``source_offset`` is the source time of the
     first frame of ``source`` (non-zero for downloaded VOD sections)."""
-    out_w, out_h = options.output_size
-    src_w, src_h, _, _ = probe_video(source)
-    crop_w = cropping.crop_width_for(src_h, out_w / out_h)
-    needs_crop = crop_w < src_w - 2
+    geometry = _source_geometry(source, options)
     out_dir.mkdir(parents=True, exist_ok=True)
     outputs = []
     total = len(clips)
     report = progress or (lambda stage, fraction, message: None)
     for n, clip in enumerate(clips, start=1):
         report("render", (n - 1) / total, f"Rendering clip {n}/{total}")
-        duration = clip.end - clip.start
-        seek, seek_end = source_local_window(clip.start, clip.end, source_offset)
-        stem = f"{n:02d}_{slugify(clip.title)}"
-        mp4, ass = out_dir / f"{stem}.mp4", out_dir / f"{stem}.ass"
-        print(f"[render] {stem}  ({clip.start:.1f}s-{clip.end:.1f}s, {duration:.1f}s, {options.aspect_ratio})")
-        zoom_expr = None
-        if options.auto_zoom:
-            triggers = zoom_triggers(rebase_words(words, clip.start, clip.end), duration)
-            zoom_expr = zoom_expression(zoom_keyframes(triggers, duration))
-            print(f"[render]   auto-zoom: {len(triggers)} punch-in(s)")
-        split = None
-        if needs_crop:
-            times, samples, backend = sample_faces(source, seek, seek_end, sample_fps)
-            threshold = split_threshold(options.layout, options.aspect_ratio)
-            if threshold is not None:
-                split, sinfo = plan_split(times, samples, src_w, src_h, out_w, out_h, duration, sample_fps, threshold)
-                print(f"[render]   layout {options.layout}: {'split' if split else 'single'} ({sinfo['tracks']} track(s))")
-            if split is not None:
-                panels = [
-                    SplitPanel(p.crop_w, p.crop_h, cropping.crop_x_expression(p.keypoints), p.y) for p in split.panels
-                ]
-                vf = split_filter(panels, out_w, split.panel_h, split.divider, DIVIDER_COLOR, zoom_expr)
-            else:
-                keypoints, info = plan_framing(times, samples, src_w, crop_w, duration, sample_fps)
-                found = sum(bool(s) for s in samples)
-                print(
-                    f"[render]   faces ({backend}): {found}/{len(samples)} samples, {info['tracks']} track(s), "
-                    f"{info['speaker_switches']} speaker switch(es), {info['cuts']} hard cut(s)"
-                )
-                vf = vertical_filter(crop_w, src_h, cropping.crop_x_expression(keypoints), out_w, out_h, zoom_expr)
-        else:
-            vf = fit_filter(src_w, src_h, out_w, out_h, zoom_expr)
-        ass_text = build_captions(
-            words, options.caption_style, out_w, out_h, clip_start=clip.start, clip_end=clip.end,
-            center_y=split.panel_h + split.divider / 2 if split is not None else None,
-        )  # fmt: skip
-        if ass_text is not None:
-            ass.write_text(ass_text, encoding="utf-8")
-        render_clip(
-            source, mp4, ass if ass_text is not None else None, seek, duration, vf,
-            FONTS_DIR if FONTS_DIR.exists() else None,
-        )  # fmt: skip
+        mp4 = out_dir / f"{n:02d}_{slugify(clip.title)}.mp4"
+        _render_one(source, clip, words, mp4, options, geometry, sample_fps, source_offset)
         outputs.append(mp4)
     report("render", 1.0, f"Rendered {total} clip(s)")
     return outputs
 
 
+def render_single_clip(
+    source: Path,
+    clip: Clip,
+    words: list[Word],
+    mp4: Path,
+    options: JobOptions,
+    sample_fps: float = 6.0,
+    source_offset: float = 0.0,
+) -> Path:
+    """Render one clip to ``mp4`` (its ``.ass`` is written next to it); used by the clip editor."""
+    mp4.parent.mkdir(parents=True, exist_ok=True)
+    _render_one(source, clip, words, mp4, options, _source_geometry(source, options), sample_fps, source_offset)
+    return mp4
+
+
+def _source_geometry(source: Path, options: JobOptions) -> tuple[int, int, int, bool]:
+    out_w, out_h = options.output_size
+    src_w, src_h, _, _ = probe_video(source)
+    crop_w = cropping.crop_width_for(src_h, out_w / out_h)
+    return src_w, src_h, crop_w, crop_w < src_w - 2
+
+
+def _render_one(
+    source: Path,
+    clip: Clip,
+    words: list[Word],
+    mp4: Path,
+    options: JobOptions,
+    geometry: tuple[int, int, int, bool],
+    sample_fps: float,
+    source_offset: float,
+) -> None:
+    out_w, out_h = options.output_size
+    src_w, src_h, crop_w, needs_crop = geometry
+    duration = clip.end - clip.start
+    seek, seek_end = source_local_window(clip.start, clip.end, source_offset)
+    ass = mp4.with_suffix(".ass")
+    print(f"[render] {mp4.stem}  ({clip.start:.1f}s-{clip.end:.1f}s, {duration:.1f}s, {options.aspect_ratio})")
+    zoom_expr = None
+    if options.auto_zoom:
+        triggers = zoom_triggers(rebase_words(words, clip.start, clip.end), duration)
+        zoom_expr = zoom_expression(zoom_keyframes(triggers, duration))
+        print(f"[render]   auto-zoom: {len(triggers)} punch-in(s)")
+    split = None
+    if needs_crop:
+        times, samples, backend = sample_faces(source, seek, seek_end, sample_fps)
+        threshold = split_threshold(options.layout, options.aspect_ratio)
+        if threshold is not None:
+            split, sinfo = plan_split(times, samples, src_w, src_h, out_w, out_h, duration, sample_fps, threshold)
+            print(f"[render]   layout {options.layout}: {'split' if split else 'single'} ({sinfo['tracks']} track(s))")
+        if split is not None:
+            panels = [
+                SplitPanel(p.crop_w, p.crop_h, cropping.crop_x_expression(p.keypoints), p.y) for p in split.panels
+            ]
+            vf = split_filter(panels, out_w, split.panel_h, split.divider, DIVIDER_COLOR, zoom_expr)
+        else:
+            keypoints, info = plan_framing(times, samples, src_w, crop_w, duration, sample_fps)
+            found = sum(bool(s) for s in samples)
+            print(
+                f"[render]   faces ({backend}): {found}/{len(samples)} samples, {info['tracks']} track(s), "
+                f"{info['speaker_switches']} speaker switch(es), {info['cuts']} hard cut(s)"
+            )
+            vf = vertical_filter(crop_w, src_h, cropping.crop_x_expression(keypoints), out_w, out_h, zoom_expr)
+    else:
+        vf = fit_filter(src_w, src_h, out_w, out_h, zoom_expr)
+    ass_text = build_captions(
+        words, options.caption_style, out_w, out_h, clip_start=clip.start, clip_end=clip.end,
+        center_y=split.panel_h + split.divider / 2 if split is not None else None,
+    )  # fmt: skip
+    if ass_text is not None:
+        ass.write_text(ass_text, encoding="utf-8")
+    render_clip(
+        source, mp4, ass if ass_text is not None else None, seek, duration, vf,
+        FONTS_DIR if FONTS_DIR.exists() else None,
+    )  # fmt: skip
+
+
 __all__ = [
-    "prepare_transcript", "render_clips", "select_clips", "segments_and_words",
+    "prepare_transcript", "render_clips", "render_single_clip", "select_clips", "segments_and_words",
     "clip_ranges_in_window", "restrict_transcript", "source_local_window",
 ]  # fmt: skip

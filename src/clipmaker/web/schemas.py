@@ -52,6 +52,21 @@ class CreateJobRequest(BaseModel):
     caption_style: str = "mozi"
 
 
+class ClipWordEdit(BaseModel):
+    i: int  # index in the job's word list (see editing.WORDS_FILE)
+    text: str = Field(max_length=500)  # the real limit (editing.MAX_WORD_CHARS) is checked with a Spanish message
+
+
+class ClipEditRequest(BaseModel):
+    start: float
+    end: float
+    words: list[ClipWordEdit] = Field(default_factory=list, max_length=5000)
+
+    def overrides(self) -> dict[int, str]:
+        """Submitted word texts by index (the last one wins for duplicates)."""
+        return {w.i: w.text for w in self.words}
+
+
 NO_KEY_MESSAGE = (
     "Automatic clip selection needs OPENAI_API_KEY. Without it, write explicit ranges "
     "such as 10:30-11:15 in the specific moments field."

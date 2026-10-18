@@ -14,6 +14,8 @@ from .progress import initial_stages, overall_percent
 
 ID_RE = re.compile(r"^[a-f0-9]{12}$")
 RESTART_ERROR = "The server was restarted before this job finished."
+EDIT_RESTART_ERROR = "El servidor se reinició antes de terminar la edición; inténtalo de nuevo."
+ACTIVE_EDIT = ("queued", "running")
 
 
 def now() -> str:
@@ -46,6 +48,11 @@ class JobStore:
                 continue
             if job.get("status") in ("queued", "running"):
                 job.update(status="failed", error=RESTART_ERROR, finished_at=job.get("finished_at") or now())
+                self._write(job)
+            interrupted = [c for c in job.get("clips", []) if (c.get("edit") or {}).get("status") in ACTIVE_EDIT]
+            for clip in interrupted:
+                clip["edit"] = {"status": "failed", "percent": 0, "message": "Falló", "error": EDIT_RESTART_ERROR}
+            if interrupted:
                 self._write(job)
             self._jobs[job["id"]] = job
 
@@ -137,3 +144,44 @@ class JobStore:
 
     def mark_failed(self, job_id: str, error: str) -> None:
         self._update(job_id, lambda j: j.update(status="failed", error=error, message="Failed", finished_at=now()))
+
+    # -- single-clip edits (the job itself stays ``done``) ------------------------------
+    def begin_clip_edit(self, job_id: str, index: int, request: dict) -> bool:
+        """Queue an edit of clip ``index`` (1-based). False if the job is not done, the clip does not
+        exist or that clip already has an edit in progress."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job["status"] != "done" or not 1 <= index <= len(job["clips"]):
+                return False
+            clip = job["clips"][index - 1]
+            if (clip.get("edit") or {}).get("status") in ACTIVE_EDIT:
+                return False
+            clip["edit"] = {"status": "queued", "percent": 0, "message": "En cola", "error": None, "request": request}
+            self._write(job)
+            return True
+
+    def _update_edit(self, job_id: str, index: int, fn) -> None:
+        self._update(job_id, lambda job: fn(job["clips"][index - 1]))
+
+    def report_clip_edit(self, job_id: str, index: int, fraction: float, message: str = "") -> None:
+        def apply(clip: dict) -> None:
+            edit = clip["edit"]
+            edit["status"] = "running"
+            edit["percent"] = max(edit["percent"], min(99, round(100 * min(1.0, max(0.0, fraction)))))
+            edit["message"] = message or edit["message"]
+
+        self._update_edit(job_id, index, apply)
+
+    def finish_clip_edit(self, job_id: str, index: int, fields: dict) -> None:
+        def apply(clip: dict) -> None:
+            clip.update(fields)
+            clip["version"] = clip.get("version", 0) + 1
+            clip["edit"] = {"status": "done", "percent": 100, "message": "Clip actualizado", "error": None}
+
+        self._update_edit(job_id, index, apply)
+
+    def fail_clip_edit(self, job_id: str, index: int, error: str) -> None:
+        def apply(clip: dict) -> None:
+            clip["edit"] = {"status": "failed", "percent": 0, "message": "Falló", "error": error}
+
+        self._update_edit(job_id, index, apply)

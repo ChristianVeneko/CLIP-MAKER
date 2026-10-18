@@ -1,6 +1,8 @@
 import type {
   AppConfig,
   Clip,
+  ClipEditBody,
+  ClipWordsResponse,
   Job,
   JobSettings,
   JobSummary,
@@ -96,4 +98,10 @@ export const api = {
   retryJob: (id: string) => request<Job>(`/api/jobs/${id}/retry`, { method: "POST" }),
   jobs: () => request<JobSummary[]>("/api/jobs"),
   clips: (id: string) => request<Clip[]>(`/api/jobs/${id}/clips`),
+  clipWords: (id: string, index: number, range?: [number, number]) =>
+    request<ClipWordsResponse>(
+      `/api/jobs/${id}/clips/${index}/words` + (range ? `?start=${range[0]}&end=${range[1]}` : ""),
+    ),
+  editClip: (id: string, index: number, body: ClipEditBody) =>
+    request<Job>(`/api/jobs/${id}/clips/${index}/edit`, json(body)),
 };

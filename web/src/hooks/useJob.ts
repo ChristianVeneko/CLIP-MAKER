@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Job } from "../api/types";
+import type { ClipEditBody, Job } from "../api/types";
+import { hasActiveEdits } from "../lib/clipEdit";
 
 const POLL_MS = 1500;
 
-/** Loads a job and polls it until it finishes or fails. */
+/** Loads a job and polls it until it finishes or fails, and while a clip is being re-rendered. */
 export function useJob(id: string) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +20,9 @@ export function useJob(id: string) {
         const next = await api.job(id);
         if (cancelled) return;
         setJob(next);
-        if (next.status === "queued" || next.status === "running") timer = setTimeout(tick, POLL_MS);
+        if (next.status === "queued" || next.status === "running" || hasActiveEdits(next)) {
+          timer = setTimeout(tick, POLL_MS);
+        }
       } catch (e) {
         if (cancelled) return;
         setError((e as Error).message);
@@ -44,5 +47,14 @@ export function useJob(id: string) {
     }
   }, [id]);
 
-  return { job, error, retry };
+  /** Queues a single-clip re-render; throws the server's message so the editor can show it. */
+  const editClip = useCallback(
+    async (index: number, body: ClipEditBody) => {
+      setJob(await api.editClip(id, index, body));
+      setAttempt((n) => n + 1);
+    },
+    [id],
+  );
+
+  return { job, error, retry, editClip };
 }

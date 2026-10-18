@@ -102,3 +102,46 @@ def test_worker_stores_friendly_message_for_openai_errors(tmp_path):
     worker.wait_idle()
     worker.stop()
     assert "VPN" in store.get(job["id"])["error"]
+
+
+def test_worker_runs_clip_edit_and_reports_progress(tmp_path):
+    store = JobStore(tmp_path)
+    seen = []
+
+    def editor(job, index, request, report):
+        report(0.5, "Renderizando")
+        seen.append((index, request, store.get(job["id"])["clips"][0]["edit"]["status"]))
+        return {"start": 1.0, "end": 5.0, "duration": 4.0, "word_edits": {}}
+
+    worker = JobWorker(store, lambda job, report: [{"title": "A", "start": 0.0, "end": 9.0, "video": "01_a.mp4"}], editor)
+    worker.start()
+    job = new_job(store)
+    worker.submit(job["id"])
+    worker.wait_idle()
+    assert store.begin_clip_edit(job["id"], 1, {"start": 1.0, "end": 5.0, "words": {}})
+    worker.submit_clip_edit(job["id"], 1)
+    worker.wait_idle()
+    clip = store.get(job["id"])["clips"][0]
+    assert seen == [(1, {"start": 1.0, "end": 5.0, "words": {}}, "running")]
+    assert clip["edit"]["status"] == "done" and (clip["start"], clip["end"]) == (1.0, 5.0)
+    worker.stop()
+
+
+def test_worker_marks_clip_edit_failure_without_touching_the_job(tmp_path):
+    store = JobStore(tmp_path)
+
+    def editor(job, index, request, report):
+        raise RuntimeError("ffmpeg exploded")
+
+    worker = JobWorker(store, lambda job, report: [{"title": "A", "start": 0.0, "end": 9.0, "video": "01_a.mp4"}], editor)
+    worker.start()
+    job = new_job(store)
+    worker.submit(job["id"])
+    worker.wait_idle()
+    store.begin_clip_edit(job["id"], 1, {"start": 1.0, "end": 5.0, "words": {}})
+    worker.submit_clip_edit(job["id"], 1)
+    worker.wait_idle()
+    cur = store.get(job["id"])
+    assert cur["status"] == "done" and cur["clips"][0]["edit"]["status"] == "failed"
+    assert "ffmpeg exploded" in cur["clips"][0]["edit"]["error"]
+    worker.stop()
