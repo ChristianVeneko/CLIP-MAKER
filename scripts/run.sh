@@ -6,6 +6,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 require uv "See https://docs.astral.sh/uv/"
+ensure_venv
 
 if [ "${1:-}" = "--rebuild" ] || [ ! -f "$ROOT/web/dist/index.html" ]; then
   "$ROOT/scripts/build.sh"

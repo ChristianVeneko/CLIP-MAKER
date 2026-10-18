@@ -40,3 +40,14 @@ def test_cli_and_web_defaults_are_anchored(monkeypatch, tmp_path):
 def test_settings_file_lives_under_root(tmp_path, monkeypatch):
     monkeypatch.setenv("CLIPMAKER_HOME", str(tmp_path))
     assert paths.default_settings_file() == tmp_path / ".clipmaker" / "settings.json"
+
+
+def test_models_live_inside_the_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPMAKER_HOME", str(tmp_path))
+    monkeypatch.delenv("CLIPMAKER_MODELS_DIR", raising=False)
+    assert paths.default_models_dir() == tmp_path / "models"
+
+
+def test_models_dir_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPMAKER_MODELS_DIR", str(tmp_path / "elsewhere"))
+    assert paths.default_models_dir() == tmp_path / "elsewhere"

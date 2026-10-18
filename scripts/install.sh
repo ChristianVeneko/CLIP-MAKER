@@ -8,7 +8,7 @@ require npm "Install Node.js 20+ (e.g. brew install node)."
 command -v ffmpeg >/dev/null 2>&1 || echo "warning: ffmpeg is not on PATH (needed to decode audio): brew install ffmpeg" >&2
 
 echo "[install] Python dependencies (uv sync --all-groups)..."
-(cd "$ROOT" && uv sync --all-groups)
+ensure_venv
 
 echo "[install] frontend dependencies (npm ci)..."
 (cd "$ROOT/web" && npm ci)

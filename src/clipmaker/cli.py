@@ -9,7 +9,7 @@ from pathlib import Path
 from .captions import ALIASES, PRESETS
 from .detection import probe_video
 from .download import download_video, find_source
-from .env import load_env_file
+from .env import configure_model_cache, load_env_file
 from .moments import parse_time_range
 from .options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, LAYOUTS, JobOptions
 from .paths import default_output, default_workdir
@@ -183,6 +183,7 @@ def _prepare(args, options: JobOptions):
 def main(argv: list[str] | None = None) -> int:
     # before the parser: .env may set CLIPMAKER_HOME, which the default paths depend on
     load_env_file()
+    configure_model_cache()  # whisper models live in <project>/models, not ~/.cache
     args = build_parser().parse_args(argv)
     try:
         if args.command == "download":

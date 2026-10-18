@@ -2,9 +2,8 @@
 # Launcher: builds the web UI if needed, starts the server and opens the browser.
 # Double-click in Finder, or drag it to the Dock / Desktop as a shortcut.
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-
 cd "$(dirname "$0")" || exit 1
+source scripts/_common.sh
 
 HOST="127.0.0.1"
 PORT="8000"
@@ -15,6 +14,8 @@ if ! command -v uv >/dev/null 2>&1; then
   read -r -p "Press Enter to close..."
   exit 1
 fi
+
+ensure_venv || { read -r -p "Python setup failed. Press Enter to close..."; exit 1; }
 
 if [ ! -f web/dist/index.html ]; then
   echo "Building the web UI (first run)..."

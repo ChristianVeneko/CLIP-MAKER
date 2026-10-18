@@ -12,7 +12,7 @@ import re
 from collections.abc import MutableMapping
 from pathlib import Path
 
-from .paths import project_root
+from .paths import default_models_dir, project_root
 
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 
@@ -57,3 +57,12 @@ def load_env_file(
             target[key] = value
             loaded.append(key)
     return loaded
+
+
+def configure_model_cache(environ: MutableMapping[str, str] | None = None) -> Path:
+    """Point the Hugging Face cache at ``<models dir>/huggingface`` so whisper models are downloaded
+    into (and loaded from) the project, never a global cache. Must run before mlx_whisper is imported."""
+    target = os.environ if environ is None else environ
+    cache = default_models_dir() / "huggingface"
+    target["HF_HOME"] = str(cache)
+    return cache

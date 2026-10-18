@@ -11,3 +11,4 @@ output-horizontal/
 .env
 .env.*
 !.env.example
+models/

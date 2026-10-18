@@ -97,3 +97,22 @@ def test_env_example_documents_every_variable(name):
 def test_dotenv_is_gitignored():
     gitignore = Path(__file__).resolve().parents[1] / ".gitignore"
     assert ".env" in gitignore.read_text(encoding="utf-8").split()
+
+
+def test_model_cache_points_hugging_face_into_the_project(tmp_path, monkeypatch):
+    from clipmaker.env import configure_model_cache
+
+    monkeypatch.setenv("CLIPMAKER_HOME", str(tmp_path))
+    monkeypatch.delenv("CLIPMAKER_MODELS_DIR", raising=False)
+    environ = {"HF_HOME": "/Users/someone/.cache/huggingface"}  # a global cache must not win
+    assert configure_model_cache(environ) == tmp_path / "models" / "huggingface"
+    assert environ["HF_HOME"] == str(tmp_path / "models" / "huggingface")
+
+
+def test_main_configures_the_model_cache_before_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPMAKER_HOME", str(tmp_path))
+    monkeypatch.delenv("CLIPMAKER_MODELS_DIR", raising=False)
+    monkeypatch.setenv("HF_HOME", "placeholder")  # restored by monkeypatch afterwards
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert os.environ["HF_HOME"] == str(tmp_path / "models" / "huggingface")

@@ -37,7 +37,8 @@ from the web UI, real environment variables, then `.env`.
 |----------|------------|------------|
 | `OPENAI_API_KEY` | Automatic clip selection (viral moments) | Degraded mode, see below |
 | `PEXELS_API_KEY` | Reels background clips | Uploaded clips or a generated background |
-| `CLIPMAKER_HOME` | Moving `workdir/`, `output/` and `.clipmaker/` elsewhere | Project root is used |
+| `CLIPMAKER_HOME` | Moving `workdir/`, `output/`, `models/` and `.clipmaker/` elsewhere | Project root is used (leave it empty for a portable folder) |
+| `CLIPMAKER_MODELS_DIR` | Keeping the AI models somewhere other than `models/` | `<root>/models` |
 | `OPENAI_MODEL_POWERFUL` / `OPENAI_MODEL_LIGHT` | Overriding model ids (defaults `gpt-5.6-sol` / `gpt-5.6-terra`) | Defaults |
 | `CLIPMAKER_FFMPEG` | Forcing an ffmpeg build with libass | Auto-detected |
 | `CLIPMAKER_COOKIES_FROM_BROWSER` | Login-gated videos | Public videos only |
@@ -266,7 +267,7 @@ clipmaker CLI ------------------------------->+--> clipmaker.pipeline
   (and `chmod +x "Clip Maker.command"` if it lost its executable bit).
 - `CLIPMAKER_COOKIES_FROM_BROWSER` makes yt-dlp read that browser's cookies: macOS may ask for Keychain
   access (Chrome-based browsers) or need Full Disk Access for the terminal (Safari).
-- Network access is only used for downloads (YouTube/Twitch/Kick), the first whisper model download
+- Network access is only used for downloads (YouTube/Twitch/Kick), the first whisper model download into `models/`
   (Hugging Face) and OpenAI / Pexels calls when their keys are set.
 
 ## Data location
@@ -280,9 +281,24 @@ Everything lives under the project root, or under `$CLIPMAKER_HOME` when set:
 | `output/<video_id>/` | CLI renders (`<nn>_<slug>.mp4` + `.ass`) |
 | `output/jobs/<id>/` | Web jobs: `job.json`, clips and thumbnails |
 | `.clipmaker/settings.json` | OpenAI key saved from the web UI (`0600`) |
+| `models/huggingface/` | Whisper models (~1.5 GB), downloaded automatically on first transcription |
 | `.env` | Your local configuration and secrets |
 
-Whisper models are cached by Hugging Face in `~/.cache/huggingface/`.
+The app sets `HF_HOME` to `models/huggingface` at startup (overriding any global value), so models are
+never read from or written to `~/.cache/huggingface/`. The face detector (YuNet) ships in `assets/`.
+
+### Portable folder
+
+The project folder can be moved, for example to an external disk, and opened from there with
+`Clip Maker.command` or `scripts/*.sh`:
+
+- Data, outputs and models stay inside the folder (keep `CLIPMAKER_HOME` and `CLIPMAKER_MODELS_DIR` unset).
+- `.venv` contains absolute paths, so the launchers record where it was built (`.venv/.clipmaker-root`)
+  and rebuild it automatically after a move (needs network the first time on a new location).
+- Still required on each Mac: `uv`, `ffmpeg` (with libass) and Node.js (only to build the UI the first time).
+  Apple Silicon only (mlx-whisper).
+- Format the external disk as APFS (or Mac OS Extended). exFAT/FAT32 lack symlinks and Unix permissions,
+  which the Python environment and the model cache rely on.
 
 ## Backup
 

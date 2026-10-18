@@ -4,6 +4,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 require uv "See https://docs.astral.sh/uv/"
+ensure_venv
 require npm "Install Node.js 20+ (e.g. brew install node)."
 
 echo "[test] backend: pytest"

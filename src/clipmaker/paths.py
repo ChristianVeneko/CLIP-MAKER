@@ -25,6 +25,12 @@ def default_output() -> Path:
     return project_root() / "output"
 
 
+def default_models_dir() -> Path:
+    """AI models (whisper) kept inside the project so the folder stays portable."""
+    env = os.environ.get("CLIPMAKER_MODELS_DIR")
+    return Path(env).expanduser() if env else project_root() / "models"
+
+
 def default_settings_file() -> Path:
     """Local, git-ignored settings (holds the OpenAI API key; written with 0600 permissions)."""
     return project_root() / ".clipmaker" / "settings.json"
