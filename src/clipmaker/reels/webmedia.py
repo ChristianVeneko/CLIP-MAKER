@@ -19,9 +19,13 @@ from pathlib import Path
 
 from ..download import _ffmpeg_args, _ytdlp, ytdlp_extra_args
 
-MIN_VIDEO, MAX_VIDEO = 30.0, 20 * 60.0  # seconds: skip teasers and full-match uploads
+MIN_VIDEO, MAX_VIDEO = 4.0, 20 * 60.0  # seconds: keep short clips, skip blips and full-length uploads
 PREFERRED_MAX = 10 * 60.0  # highlight reels are usually shorter than talk shows
+SHORT_MAX = 60.0  # clips up to a minute are the moment itself: used from (almost) the start
 SECTION_FRACTIONS = (0.15, 0.35, 0.55, 0.75)  # where sections are cut, skipping intros and outros
+MIN_PEAK = 0.3  # heatmap values below this are not "most replayed"
+MAX_MOMENTS = 4
+SHORTS_RESULTS, VIDEO_RESULTS = 6, 8
 VIDEO_FORMAT = "bv*[height<=1080][ext=mp4]/bv*[height<=1080]/b[height<=1080]"
 SEARCH_TIMEOUT, DOWNLOAD_TIMEOUT = 60, 180
 
@@ -45,6 +49,7 @@ class WebVideo:
     id: str
     title: str
     duration: float
+    channel: str = ""
 
     @property
     def url(self) -> str:
@@ -70,7 +75,7 @@ def parse_video_search(stdout: str) -> list[WebVideo]:
         if not vid or d.get("live_status") in ("is_live", "is_upcoming", "post_live"):
             continue
         if MIN_VIDEO <= duration <= MAX_VIDEO:
-            videos.append(WebVideo(vid, str(d.get("title") or ""), duration))
+            videos.append(WebVideo(vid, str(d.get("title") or ""), duration, str(d.get("channel") or "")))
     return sorted(videos, key=lambda v: v.duration > PREFERRED_MAX)  # stable: keeps search order otherwise
 
 
@@ -82,6 +87,20 @@ def section_starts(video: WebVideo, length: float) -> list[float]:
     return [round(min(room, video.duration * f), 1) for f in SECTION_FRACTIONS]
 
 
+def heatmap_moments(heatmap: list[dict] | None, duration: float, length: float) -> list[float]:
+    """Section starts centred on the most-replayed peaks, strongest first, never overlapping."""
+    room = duration - length
+    starts: list[float] = []
+    for mark in sorted(heatmap or [], key=lambda m: -float(m.get("value") or 0)):
+        if float(mark.get("value") or 0) < MIN_PEAK or len(starts) >= MAX_MOMENTS or room <= 0:
+            break
+        centre = (float(mark["start_time"]) + float(mark["end_time"])) / 2
+        start = round(min(room, max(0.0, centre - length / 2)), 1)
+        if all(abs(start - s) >= length for s in starts):
+            starts.append(start)
+    return starts
+
+
 def _subprocess_run(argv: list[str], timeout: int) -> str:
     return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=timeout).stdout
 
@@ -90,15 +109,33 @@ class YouTubeSource:
     def __init__(self, run: Run | None = None) -> None:
         self._run = run or _subprocess_run
 
-    def search(self, query: str, n: int = 6) -> list[WebVideo]:
-        if not query.strip():
-            return []
+    def _search(self, query: str, n: int) -> list[WebVideo]:
         argv = [*_ytdlp(), f"ytsearch{n}:{query}", "--flat-playlist", "--dump-json", "--no-warnings",
                 *ytdlp_extra_args("youtube")]  # fmt: skip
         try:
             return parse_video_search(self._run(argv, SEARCH_TIMEOUT))
         except (OSError, subprocess.SubprocessError):
             return []
+
+    def search(self, query: str) -> list[WebVideo]:
+        """Short (often vertical) clips of the moment first, then regular videos; no duplicates."""
+        if not query.strip():
+            return []
+        found = self._search(f"{query} #shorts", SHORTS_RESULTS) + self._search(query, VIDEO_RESULTS)
+        seen: set[str] = set()
+        return [v for v in found if not (v.id in seen or seen.add(v.id))]
+
+    def moments(self, video: WebVideo, length: float) -> list[float]:
+        """Where to cut ``length`` seconds: short clips near their start, long ones at the most-replayed peaks."""
+        if video.duration <= SHORT_MAX:
+            return [round(min(video.duration * 0.05, max(0.0, video.duration - length)), 1)]
+        argv = [*_ytdlp(), "-J", "--skip-download", "--no-playlist", "--no-warnings",
+                *ytdlp_extra_args("youtube"), video.url]  # fmt: skip
+        try:
+            heatmap = json.loads(self._run(argv, SEARCH_TIMEOUT)).get("heatmap")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            heatmap = None
+        return heatmap_moments(heatmap, video.duration, length) or section_starts(video, length)
 
     def clip(self, video: WebVideo, start: float, length: float, cache_dir: Path) -> WebClip | None:
         """Download (once) ``length`` seconds of ``video`` from ``start``; ``None`` when it fails."""

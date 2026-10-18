@@ -108,6 +108,7 @@ def test_blur_fill_shows_landscape_footage_whole_over_a_blurred_copy():
     f = rr.shot_filter(rr.ShotSource(path="yt.mp4", duration=3.0, fit="blur"), "4:v", 0)
     assert f.startswith("[4:v]split=2[bg0][fg0];")
     assert "boxblur" in f and "overlay=(W-w)/2:(H-h)/2" in f
+    assert "crop='min(iw,ih*4/5)':ih,scale=1080:1350" in f  # cropped close: 4:5, most of the frame
     assert f.endswith("trim=duration=3.000,setpts=PTS-STARTPTS[v0]")
 
 

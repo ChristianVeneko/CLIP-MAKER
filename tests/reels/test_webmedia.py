@@ -8,16 +8,19 @@ def line(**d):
     return json.dumps(d)
 
 
-def test_video_search_skips_live_short_and_long_and_prefers_highlight_length():
+def test_video_search_keeps_short_clips_and_skips_live_teasers_and_full_matches():
     out = "\n".join([
-        line(id="talk", title="Show", duration=900),
+        line(id="talk", title="Show", duration=900, channel="TV"),
         line(id="hl", title="Resumen", duration=300),
+        line(id="clip", title="Gol for edits", duration=5),
         line(id="live", duration=600, live_status="is_live"),
-        line(id="teaser", duration=12),
+        line(id="blip", duration=2),
         line(id="match", duration=6000),
         "WARNING: not json",
     ])  # fmt: skip
-    assert [v.id for v in wm.parse_video_search(out)] == ["hl", "talk"]
+    videos = wm.parse_video_search(out)
+    assert [v.id for v in videos] == ["hl", "clip", "talk"]
+    assert videos[-1].channel == "TV"
 
 
 def test_section_starts_skip_intro_and_fit_the_length():
@@ -35,8 +38,10 @@ def test_youtube_search_runs_ytdlp_flat_search():
         return line(id="hl", title="t", duration=200)
 
     videos = wm.YouTubeSource(run).search("Joselu Bayern 2024")
-    assert [v.url for v in videos] == ["https://www.youtube.com/watch?v=hl"]
-    assert "ytsearch6:Joselu Bayern 2024" in calls[0] and "--flat-playlist" in calls[0]
+    assert [v.url for v in videos] == ["https://www.youtube.com/watch?v=hl"]  # both searches return it: once
+    searches = [a for argv in calls for a in argv if a.startswith("ytsearch")]
+    assert searches == ["ytsearch6:Joselu Bayern 2024 #shorts", "ytsearch8:Joselu Bayern 2024"]
+    assert all("--flat-playlist" in argv for argv in calls)
 
 
 def test_youtube_failures_mean_nothing_found(tmp_path):
@@ -130,3 +135,36 @@ def test_safe_photo_url():
     assert wm.safe_photo_url("https://upload.wikimedia.org/a.jpg")
     assert not wm.safe_photo_url("http://upload.wikimedia.org/a.jpg")
     assert not wm.safe_photo_url("https://wikimedia.org.evil.com/a.jpg")
+
+
+def heatmap_json(peaks):
+    marks = [{"start_time": float(t), "end_time": float(t + 3), "value": 0.1} for t in range(0, 300, 3)]
+    for t, v in peaks:
+        marks[t // 3]["value"] = v
+    return json.dumps({"heatmap": marks})
+
+
+def test_long_videos_are_cut_at_their_most_replayed_moments():
+    calls = []
+
+    def run(argv, timeout):
+        calls.append(argv)
+        return heatmap_json([(150, 1.0), (153, 0.95), (60, 0.8)])
+
+    starts = wm.YouTubeSource(run).moments(wm.WebVideo("x", "t", 300.0), 6.0)
+    assert starts[:2] == [148.5, 58.5]  # centred on the peaks; the neighbour of the top peak is skipped
+    assert "-J" in calls[0] and "--skip-download" in calls[0]
+
+
+def test_moments_fall_back_to_fixed_positions_without_a_heatmap():
+    yt = wm.YouTubeSource(lambda argv, timeout: json.dumps({"heatmap": None}))
+    assert yt.moments(wm.WebVideo("x", "t", 100.0), 10) == wm.section_starts(wm.WebVideo("x", "t", 100.0), 10)
+
+
+def test_short_clips_are_used_from_the_start_without_probing():
+    def run(argv, timeout):
+        raise AssertionError("no probe for short clips")
+
+    yt = wm.YouTubeSource(run)
+    assert yt.moments(wm.WebVideo("c", "t", 5.0), 8.0) == [0.0]
+    assert yt.moments(wm.WebVideo("c", "t", 40.0), 8.0) == [2.0]

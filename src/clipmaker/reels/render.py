@@ -19,7 +19,7 @@ MUSIC_DB = -22.0
 SOLID_COLOR = "0x14121f"
 GRADIENT_COLORS = ("0x2b1055", "0x0f6f7a")
 PAN_ZOOM = 1.15  # photos are enlarged this much so the pan has room to move
-FG_CROP = 0.8  # landscape footage keeps the central 80% of its width over the blurred copy
+FG_ASPECT = "4/5"  # landscape footage is cropped to a centred 4:5 window over the blurred copy
 
 Fit = Literal["cover", "blur", "pan"]
 
@@ -86,7 +86,7 @@ def shot_filter(shot: ShotSource, label: str, k: int) -> str:
             f"[{label}]split=2[bg{k}][fg{k}];"
             f"[bg{k}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,"
             f"scale={WIDTH}:{HEIGHT}[bb{k}];"
-            f"[fg{k}]crop=iw*{FG_CROP:g}:ih,scale={WIDTH}:-2[ff{k}];"
+            f"[fg{k}]crop='min(iw,ih*{FG_ASPECT})':ih,scale={WIDTH}:{WIDTH * 5 // 4}[ff{k}];"
             f"[bb{k}][ff{k}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={FPS},{trim}"
         )
     if shot.fit == "pan":
