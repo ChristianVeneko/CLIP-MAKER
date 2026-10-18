@@ -94,7 +94,7 @@ export interface JobSettings {
 }
 
 export type JobStatus = "queued" | "running" | "done" | "failed";
-export type StageId = "download" | "transcribe" | "select" | "render";
+export type StageId = "download" | "transcribe" | "select" | "render" | "script" | "reels";
 export type StageStatus = "pending" | "running" | "done" | "skipped";
 
 export interface Stage {
@@ -113,16 +113,20 @@ export interface Clip {
   video_url: string;
   thumbnail_url: string;
   download_url: string;
+  /** Reels only: Pexels pages of the stock footage used (attribution). */
+  credits?: string[];
 }
 
 export interface JobSummary {
   id: string;
+  /** "clips" (long video -> clips) or "reels" (topic -> reels batch). Older jobs have no kind. */
+  kind?: "clips" | "reels";
   status: JobStatus;
   stage: StageId | null;
   percent: number;
   message: string;
   stages: Stage[];
-  source: { type: "url" | "upload"; title: string | null; thumbnail: string | null; duration: number | null };
+  source: { type: "url" | "upload" | "reels"; title: string | null; thumbnail: string | null; duration: number | null };
   error: string | null;
   created_at: string;
   clip_count: number;
@@ -132,4 +136,44 @@ export interface JobSummary {
 export interface Job extends JobSummary {
   clips: Clip[];
   options: { aspect_ratio: AspectRatio; caption_style: string };
+}
+
+export type ReelBackground = "stock" | "uploads" | "solid" | "gradient";
+
+export interface ReelsConfig {
+  openai_key_present: boolean;
+  pexels_key_present: boolean;
+  voices: string[];
+  default_voice: string;
+  backgrounds: ReelBackground[];
+  max_count: number;
+  topic_min: number;
+  topic_max: number;
+  clip_exts: string[];
+  music_exts: string[];
+  max_clip_mb: number;
+  max_music_mb: number;
+}
+
+export interface UploadedReelClip {
+  id: string;
+  filename: string;
+  duration: number;
+}
+
+export interface UploadedMusic {
+  id: string;
+  filename: string;
+}
+
+export interface ReelSettings {
+  topic: string;
+  count: number;
+  language: string;
+  voice: string;
+  caption_style: string;
+  model_tier: ModelTier;
+  background: ReelBackground;
+  clips: UploadedReelClip[];
+  music: UploadedMusic | null;
 }

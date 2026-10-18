@@ -1,3 +1,4 @@
+import { buildCreateReelsBody } from "../lib/reels";
 import type {
   AppConfig,
   Clip,
@@ -6,6 +7,10 @@ import type {
   JobSummary,
   KeyStatus,
   ProbeResult,
+  ReelSettings,
+  ReelsConfig,
+  UploadedMusic,
+  UploadedReelClip,
   UploadedSrt,
   UploadedVideo,
   VideoSource,
@@ -95,4 +100,9 @@ export const api = {
   retryJob: (id: string) => request<Job>(`/api/jobs/${id}/retry`, { method: "POST" }),
   jobs: () => request<JobSummary[]>("/api/jobs"),
   clips: (id: string) => request<Clip[]>(`/api/jobs/${id}/clips`),
+  reelsConfig: () => request<ReelsConfig>("/api/reels/config"),
+  uploadReelClip: (file: File) => request<UploadedReelClip>("/api/reels/uploads/clip", fileForm(file)),
+  uploadReelMusic: (file: File) => request<UploadedMusic>("/api/reels/uploads/music", fileForm(file)),
+  createReels: (settings: ReelSettings) => request<Job>("/api/reels", json(buildCreateReelsBody(settings))),
+  reels: () => request<JobSummary[]>("/api/reels"),
 };

@@ -3,13 +3,14 @@ interface Props {
   busy: boolean;
   error: string | null;
   onGenerate: () => void;
+  label?: string;
 }
 
-export function GenerateBar({ blocker, busy, error, onGenerate }: Props) {
+export function GenerateBar({ blocker, busy, error, onGenerate, label = "Generar clips" }: Props) {
   return (
     <div className="generate-bar">
       <button className="btn btn-primary btn-lg" disabled={!!blocker || busy} onClick={onGenerate}>
-        {busy ? "Enviando…" : "Generar clips"}
+        {busy ? "Enviando…" : label}
       </button>
       {blocker && <p className="field-hint">{blocker}</p>}
       {error && (

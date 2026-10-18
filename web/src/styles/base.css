@@ -389,3 +389,66 @@ button {
   align-self: center;
   margin-left: auto;
 }
+
+/* Section navigation (Clips / Reels) */
+.nav-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.nav-tab {
+  padding: 6px 16px;
+  border-radius: 999px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.nav-tab:hover {
+  color: var(--text);
+}
+
+.nav-tab.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Reels */
+.reels-hero {
+  padding-bottom: 24px;
+}
+
+.file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.segment:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.reel-credits {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.reel-credits a {
+  color: var(--muted);
+  margin-right: 6px;
+}
+
+@media (max-width: 640px) {
+  .nav-tab {
+    padding: 6px 10px;
+  }
+}
