@@ -136,3 +136,22 @@ class TestSplitFilter:
 
 def test_vertical_filter_previous_output_unchanged():
     assert vertical_filter(606, 1080, "120", 1080, 1920) == "crop=w=606:h=1080:x='120':y=0,scale=1080:1920:flags=lanczos,setsar=1"
+
+
+class TestLayoutFilter:
+    def test_switches_between_single_and_split_by_time(self):
+        from clipmaker.render import SplitPanel, layout_filter, split_filter
+
+        single = "crop=w=606:h=1080:x='120':y=0,scale=1080:1920:flags=lanczos,setsar=1"
+        pair = split_filter([SplitPanel(816, 720, "100", 40), SplitPanel(816, 720, "1100", "60+10*clip((t-3)/0.001,0,1)")],
+                            out_w=1080, panel_h=952, divider=16, color="#000000")  # fmt: skip
+        g = layout_filter(single, pair, [(3.0, 6.0), (8.5, 10.0)])
+        assert g.startswith("split=2[ly0][ly1];[ly0]" + single + "[single];[ly1]split=2[sp0][sp1];")
+        assert ":y='60+10*clip((t-3)/0.001,0,1)'," in g
+        assert g.endswith("[pair];[single][pair]overlay=0:0:enable='between(t,3,6)+between(t,8.5,10)'")
+
+    def test_split_panel_with_int_y_unchanged(self):
+        from clipmaker.render import SplitPanel, split_filter
+
+        g = split_filter([SplitPanel(816, 720, "1", 40), SplitPanel(816, 720, "2", 60)], 1080, 952, 16, "#000000")
+        assert ":y=40," in g and ":y=60," in g

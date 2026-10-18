@@ -13,6 +13,6 @@ export function layoutApplies(aspect: AspectRatio): boolean {
 
 export function layoutHint(aspect: AspectRatio): string {
   return layoutApplies(aspect)
-    ? "Con dos personas en cámara: una arriba, otra abajo, una franja en medio y los subtítulos centrados."
+    ? "En las tomas con dos personas en cámara: una arriba, otra abajo, una franja en medio y los subtítulos centrados."
     : "Solo aplica a 9:16; con esta relación de aspecto se ignora.";
 }

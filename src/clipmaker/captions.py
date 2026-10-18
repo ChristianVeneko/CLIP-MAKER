@@ -188,6 +188,25 @@ def plan_lines(words: list[Word], max_lines: int) -> list[list[Word]]:
     return [list(words[i : i + size]) for i in range(0, len(words), size)]
 
 
+def split_at_ranges(chunks: list[list[Word]], ranges: list[tuple[float, float]]) -> list[list[Word]]:
+    """Break chunks where words move in or out of ``ranges`` so a chunk never straddles a
+    layout change (each piece is placed for its own layout)."""
+
+    def inside(w: Word) -> bool:
+        return any(a <= w.start < b for a, b in ranges)
+
+    out: list[list[Word]] = []
+    for chunk in chunks:
+        piece = [chunk[0]]
+        for w in chunk[1:]:
+            if inside(w) != inside(piece[-1]):
+                out.append(piece)
+                piece = []
+            piece.append(w)
+        out.append(piece)
+    return out
+
+
 def _default_measure(preset: CaptionPreset, text: str, size: float) -> float:
     return load_metrics(FONTS_DIR / preset.font_file).text_width(text, size)
 
@@ -261,12 +280,14 @@ def build_captions(
     linger: float = 0.12,
     measure: Measure | None = None,
     center_y: float | None = None,
+    center_ranges: list[tuple[float, float]] | None = None,
 ) -> str | None:
     """Build an ASS document for ``style`` (``None`` for the ``none`` style).
 
     Word times are absolute source times; they are re-based so the clip starts at 0.
     By default the last line sits at the preset anchor (lower part of the frame); with
-    ``center_y`` the caption block is centred on that height (the split-layout divider).
+    ``center_y`` the caption block is centred on that height (the split-layout divider);
+    ``center_ranges`` (clip-local seconds) limits that to chunks starting inside those ranges.
     One event per (word, line) is emitted; boxes are separate drawing events on layer 0.
     """
     if isinstance(style, str):
@@ -291,6 +312,8 @@ def build_captions(
     avg_em = measure(preset, sample, 100.0) / (100.0 * len(sample))
     chars_per_line = max(6, int(usable_w / (avg_em * size)))
     chunks = chunk_words(local, max_words=preset.max_words, max_chars=chars_per_line * preset.max_lines)
+    if center_y is not None and center_ranges is not None:
+        chunks = split_at_ranges(chunks, center_ranges)
 
     cap = metrics.cap_height
     dy = (metrics.ascent - metrics.descent - cap) / 2  # cap-centre offset from line-box centre (em)
@@ -312,7 +335,10 @@ def build_captions(
         widths = [x * fit for x in widths]
         step = (cap + 0.32) * fsize
         n = len(lines)
-        if center_y is None:
+        centred = center_y is not None and (
+            center_ranges is None or any(a <= chunk[0].start < b for a, b in center_ranges)
+        )
+        if not centred:
             centers = [anchor_y - (n - 1 - i) * step for i in range(n)]  # visual centres of the lines
         else:
             centers = [center_y + (i - (n - 1) / 2) * step for i in range(n)]
