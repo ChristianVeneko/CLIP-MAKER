@@ -37,6 +37,16 @@ class ReelScript(BaseModel):
     hook: str = Field(description="Opening line that grabs attention in the first 2 seconds")
     beats: list[Beat] = Field(description=f"{MIN_BEATS}-{MAX_BEATS} beats that develop the topic")
     closing: str = Field(description="Closing line: a payoff or a call to follow")
+    hook_video_query: str = Field(description="YouTube search for an iconic moment that opens the video")
+    closing_video_query: str = Field(description="YouTube search for a moment that closes the video")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data):
+        """Scripts cached before the hook/closing searches existed: use the neighbour beat's search."""
+        if isinstance(data, dict):
+            data = {"hook_video_query": "", "closing_video_query": "", **data}
+        return data
 
 
 class ScriptBatch(BaseModel):
@@ -83,7 +93,9 @@ def segment_queries(script: ReelScript) -> list[tuple[str, str]]:
     beats = [(b.video_query.strip(), b.photo_query.strip()) for b in script.beats]
     if not beats:
         return [(script.title, script.title)] * 2
-    return [beats[0], *beats, beats[-1]]
+    hook = (script.hook_video_query.strip() or beats[0][0], beats[0][1])
+    closing = (script.closing_video_query.strip() or beats[-1][0], beats[-1][1])
+    return [hook, *beats, closing]
 
 
 def script_problems(script: ReelScript) -> list[str]:
@@ -127,6 +139,9 @@ def build_script_prompt(count: int, language: str) -> str:
         "as short clips (a goal, a celebration, a launch, a famous scene, a reaction), which are often vertical. "
         "Examples: 'Joselu celebración gol Bayern 2024', 'Apollo 11 launch 1969', 'Bad Bunny Coachella 2023 "
         "live', 'orca hunting seal'. Write it in the language the best videos are likely titled in.\n"
+        "- `hook_video_query` and `closing_video_query`: the same kind of search for an iconic moment of the "
+        "whole topic that opens the video (the most recognisable image) and one that closes it (the payoff, "
+        "e.g. a celebration, a trophy lift, a final scene).\n"
         "- `photo_query` of each beat: 1-4 words for a Wikimedia Commons photo of the main subject (a person, "
         "place or object), e.g. 'Joselu', 'Wembley Stadium', 'Saturn V'.\n"
         "- `keyword` of each beat: 2-4 English words describing the visual scene, used for stock footage "

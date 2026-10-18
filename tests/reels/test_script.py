@@ -136,3 +136,14 @@ def test_prompt_asks_for_one_concrete_moment_per_beat_on_any_topic():
     p = sc.build_script_prompt(1, "es")
     assert "ONE concrete moment" in p and "vertical" in p
     assert "football" not in p.lower() and "soccer" not in p.lower()  # examples are not sport-specific
+
+
+def test_hook_and_closing_get_their_own_video_searches():
+    s = make_script(beats=3)
+    for i, b in enumerate(s.beats):
+        b.video_query, b.photo_query = f"v{i}", f"p{i}"
+    s.hook_video_query, s.closing_video_query = "iconic", "trophy lift"
+    assert sc.segment_queries(s) == [("iconic", "p0"), ("v0", "p0"), ("v1", "p1"), ("v2", "p2"), ("trophy lift", "p2")]
+    assert {"hook_video_query", "closing_video_query"} <= set(sc.ReelScript.model_json_schema()["required"])
+    legacy = sc.ReelScript(title="t", hook="h", closing="c", beats=[beat("x")])
+    assert legacy.hook_video_query == "" and sc.segment_queries(legacy)[0] == ("", "")
