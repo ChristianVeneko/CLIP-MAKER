@@ -75,6 +75,7 @@ export function buildCreateJobBody(source: VideoSource, s: JobSettings) {
     specific_moments: s.specific_moments,
     time_range: s.time_range,
     aspect_ratio: s.aspect_ratio,
+    layout: s.layout,
     language: s.language,
     srt_upload_id: s.srt?.id ?? null,
     caption_style: s.caption_style,
