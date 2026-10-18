@@ -69,3 +69,10 @@ def test_short_url_source_does_not_require_api_key():
     long = CreateJobRequest(source={"type": "url", "url": "https://youtu.be/x", "duration": 900.0})
     with pytest.raises(RequestError):
         build_options(long, has_api_key=False)
+
+
+def test_layout_maps_to_job_options():
+    assert build_options(req(), has_api_key=True).layout == "auto"
+    assert build_options(req(layout="split"), has_api_key=True).layout == "split"
+    with pytest.raises(Exception):
+        req(layout="grid")

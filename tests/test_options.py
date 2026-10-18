@@ -77,3 +77,18 @@ def test_explicit_model_wins():
     o = JobOptions(selector_model="custom-model")
     assert o.resolved_model({}) == "custom-model"
     assert JobOptions().resolved_model({}) == "gpt-5.6-sol"
+
+
+def test_layout_default_and_choices():
+    from clipmaker.options import LAYOUTS
+
+    assert JobOptions().layout == "auto"
+    assert LAYOUTS == ("auto", "single", "split")
+    assert JobOptions(layout="split").layout == "split"
+    with pytest.raises(ValidationError):
+        JobOptions(layout="grid")
+
+
+def test_previous_defaults_unchanged_with_layout():
+    o = JobOptions()
+    assert (o.aspect_ratio, o.caption_style, o.max_clips, o.auto_zoom) == ("9:16", "mozi", 5, False)

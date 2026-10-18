@@ -105,3 +105,34 @@ class TestZoomFilters:
         from clipmaker.render import subtitle_filter
 
         assert subtitle_filter("/a.ass", None) == "ass=filename='/a.ass'"
+
+
+class TestSplitFilter:
+    def graph(self, **kw):
+        from clipmaker.render import SplitPanel, split_filter
+
+        panels = [SplitPanel(816, 720, "100+5*clip((t-0)/1,0,1)", 40), SplitPanel(816, 720, "1100", 60)]
+        return split_filter(panels, out_w=1080, panel_h=952, divider=16, color="#000000", **kw)
+
+    def test_stacks_two_tracked_crops_with_a_divider(self):
+        g = self.graph()
+        assert g.startswith("split=2[sp0][sp1];")
+        assert "[sp0]crop=w=816:h=720:x='100+5*clip((t-0)/1,0,1)':y=40,scale=1080:952:flags=lanczos,setsar=1" in g
+        assert "[sp1]crop=w=816:h=720:x='1100':y=60,scale=1080:952:flags=lanczos,setsar=1" in g
+        assert "pad=1080:968:0:0:color=0x000000[top]" in g
+        assert g.endswith("[top][bot]vstack=inputs=2,setsar=1")
+
+    def test_zoom_is_applied_per_panel(self):
+        g = self.graph(zoom_expr="1.05")
+        assert g.count("eval=frame") == 2
+        assert "crop=1080:952:" in g
+
+    def test_subtitles_can_be_appended_to_the_last_chain(self):
+        from clipmaker.render import subtitle_filter
+
+        g = self.graph() + "," + subtitle_filter("/a.ass", None)
+        assert g.endswith("vstack=inputs=2,setsar=1,ass=filename='/a.ass'")
+
+
+def test_vertical_filter_previous_output_unchanged():
+    assert vertical_filter(606, 1080, "120", 1080, 1920) == "crop=w=606:h=1080:x='120':y=0,scale=1080:1920:flags=lanczos,setsar=1"

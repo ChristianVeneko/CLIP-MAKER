@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from . import cropping
+from .layout import DIVIDER_PX, panel_crop, pick_split_pair, split_panels, track_size
 from .speaker import (
     FaceObs,
+    Track,
     build_tracks,
     choose_speakers,
     crop_centers,
@@ -15,6 +19,10 @@ from .speaker import (
 
 MIN_HOLD = 1.5  # seconds a speaker is held before another may take over
 ENERGY_WINDOW_S = 1.0
+
+
+def _tracks(samples: list[list[FaceObs]], sample_fps: float) -> list[Track]:
+    return prune_tracks(build_tracks(samples, max_gap=max(2, int(sample_fps))), min_obs=max(3, int(sample_fps / 2)))
 
 
 def plan_framing(
@@ -28,7 +36,7 @@ def plan_framing(
 ) -> tuple[list[tuple[float, float]], dict]:
     """Return crop-x keypoints (piecewise linear, hard cuts on speaker switches) and diagnostics."""
     n = len(samples)
-    tracks = prune_tracks(build_tracks(samples, max_gap=max(2, int(sample_fps))), min_obs=max(3, int(sample_fps / 2)))
+    tracks = _tracks(samples, sample_fps)
     default_x = src_w / 2
     dt = 1.0 / sample_fps
     if not tracks:
@@ -57,3 +65,53 @@ def plan_framing(
         "speakers": speakers,
     }
     return kps, info
+
+
+@dataclass(frozen=True)
+class PanelPlan:
+    """One split panel: a fixed-size source crop at height ``y`` whose x follows ``keypoints``."""
+
+    crop_w: int
+    crop_h: int
+    y: int
+    keypoints: list[tuple[float, float]]
+
+
+@dataclass(frozen=True)
+class SplitPlan:
+    panels: tuple[PanelPlan, PanelPlan]  # (top, bottom)
+    panel_h: int
+    divider: int
+
+
+def plan_split(
+    times: list[float],
+    samples: list[list[FaceObs]],
+    src_w: int,
+    src_h: int,
+    out_w: int,
+    out_h: int,
+    duration: float,
+    sample_fps: float,
+    min_coverage: float,
+    divider: int = DIVIDER_PX,
+    step: float = 0.5,
+) -> tuple[SplitPlan | None, dict]:
+    """Plan a two-person split (top = left person, bottom = right person), or ``None`` when two
+    people are not visible together in at least ``min_coverage`` of the samples."""
+    n = len(samples)
+    tracks = _tracks(samples, sample_fps)
+    pair = pick_split_pair(tracks, n, min_coverage)
+    info = {"split": pair is not None, "tracks": len(tracks)}
+    if pair is None:
+        return None, info
+    panel_h, divider = split_panels(out_w, out_h, divider)
+    panels = []
+    for t in pair:
+        face_h, face_cy, face_cx = track_size(t)
+        crop_w, crop_h, y = panel_crop(face_h, face_cy, src_w, src_h, out_w, panel_h)
+        raw = [t.obs[i].cx if i in t.obs else None for i in range(n)]
+        xs = cropping.smooth_centers(raw, face_cx, window=max(3, int(sample_fps) | 1), deadzone=src_w * 0.03)
+        crop_xs = cropping.centers_to_crop_x(xs, src_w, crop_w)
+        panels.append(PanelPlan(crop_w, crop_h, y, cropping.build_keypoints(times, crop_xs, duration, step=step)))
+    return SplitPlan((panels[0], panels[1]), panel_h, divider), info

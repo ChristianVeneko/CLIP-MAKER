@@ -21,10 +21,12 @@ Genre = Literal[
 ]  # fmt: skip
 ClipLength = Literal["auto", "<30s", "30-60s", "60-90s", "90s-3m"]
 AspectRatio = Literal["9:16", "1:1", "4:5", "16:9"]
+Layout = Literal["auto", "single", "split"]  # vertical (9:16) framing; other ratios ignore it
 
 GENRES: tuple[str, ...] = Genre.__args__  # type: ignore[attr-defined]
 CLIP_LENGTHS: tuple[str, ...] = ClipLength.__args__  # type: ignore[attr-defined]
 ASPECT_RATIOS: tuple[str, ...] = AspectRatio.__args__  # type: ignore[attr-defined]
+LAYOUTS: tuple[str, ...] = Layout.__args__  # type: ignore[attr-defined]
 
 # (min, max) seconds used in the prompt and by the post-processing clamps.
 CLIP_LENGTH_RANGES: dict[str, tuple[float, float]] = {
@@ -58,6 +60,7 @@ class JobOptions(BaseModel):
     specific_moments: str = ""
     time_range: tuple[float, float] | None = None
     aspect_ratio: AspectRatio = "9:16"
+    layout: Layout = "auto"
     language: str = "auto"
     srt_path: str | None = None
     caption_style: str = "mozi"

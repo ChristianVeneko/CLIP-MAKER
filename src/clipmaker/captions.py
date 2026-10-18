@@ -260,10 +260,13 @@ def build_captions(
     clip_end: float | None = None,
     linger: float = 0.12,
     measure: Measure | None = None,
+    center_y: float | None = None,
 ) -> str | None:
     """Build an ASS document for ``style`` (``None`` for the ``none`` style).
 
     Word times are absolute source times; they are re-based so the clip starts at 0.
+    By default the last line sits at the preset anchor (lower part of the frame); with
+    ``center_y`` the caption block is centred on that height (the split-layout divider).
     One event per (word, line) is emitted; boxes are separate drawing events on layer 0.
     """
     if isinstance(style, str):
@@ -309,7 +312,10 @@ def build_captions(
         widths = [x * fit for x in widths]
         step = (cap + 0.32) * fsize
         n = len(lines)
-        centers = [anchor_y - (n - 1 - i) * step for i in range(n)]  # visual centres of the lines
+        if center_y is None:
+            centers = [anchor_y - (n - 1 - i) * step for i in range(n)]  # visual centres of the lines
+        else:
+            centers = [center_y + (i - (n - 1) / 2) * step for i in range(n)]
         cx = width / 2
         fs_tag = f"\\fs{round(metrics.line_height(fsize))}" if fit < 1.0 else ""
         starts = [w.start for w in chunk]

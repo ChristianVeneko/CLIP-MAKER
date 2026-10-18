@@ -10,7 +10,7 @@ from .captions import ALIASES, PRESETS
 from .detection import probe_video
 from .download import download_video, find_source
 from .moments import parse_time_range
-from .options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, JobOptions
+from .options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, LAYOUTS, JobOptions
 from .paths import default_output, default_workdir
 from .pipeline import prepare_transcript, render_clips, select_clips
 from .transcribe import DEFAULT_WHISPER_MODEL, segments_and_words
@@ -38,6 +38,9 @@ def _job_opts(p: argparse.ArgumentParser, render: bool = True, select: bool = Tr
                        help="specific moments to look for; explicit ranges like 10:30-11:15 are forced as clips")  # fmt: skip
     if render:
         g.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="9:16", help="output aspect ratio")
+        g.add_argument("--layout", choices=LAYOUTS, default="auto",
+                       help="9:16 only: 'split' stacks two people (top/bottom) with a divider, 'single' follows "
+                            "the active speaker, 'auto' splits when two people are visible most of the clip")  # fmt: skip
         g.add_argument("--caption-style", choices=sorted([*PRESETS, *ALIASES, "none"]), default="mozi",
                        help="caption preset")  # fmt: skip
         g.add_argument("--auto-zoom", action="store_true", help="subtle eased punch-in on sentence starts")
@@ -56,6 +59,7 @@ def options_from_args(args: argparse.Namespace) -> JobOptions:
         "specific_moments": g("moments", "") or "",
         "time_range": parse_time_range(g("time_range")) if g("time_range") else None,
         "aspect_ratio": g("aspect_ratio", "9:16"),
+        "layout": g("layout", "auto"),
         "language": g("language", "auto"),
         "srt_path": g("srt"),
         "caption_style": g("caption_style", "mozi"),
