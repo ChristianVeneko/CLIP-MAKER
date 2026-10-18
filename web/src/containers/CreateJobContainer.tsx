@@ -14,9 +14,10 @@ import { generateBlocker } from "../lib/validation";
 interface Props {
   config: AppConfig;
   onJobCreated: (id: string) => void;
+  onConfigureKey: () => void;
 }
 
-export function CreateJobContainer({ config, onJobCreated }: Props) {
+export function CreateJobContainer({ config, onJobCreated, onConfigureKey }: Props) {
   const video = useVideoSource();
   const job = useJobSettings();
   const [submitting, setSubmitting] = useState(false);
@@ -39,7 +40,7 @@ export function CreateJobContainer({ config, onJobCreated }: Props) {
 
   return (
     <main className="container">
-      {!config.openai_key_present && <NoKeyBanner />}
+      {!config.openai_key_present && <NoKeyBanner onConfigure={onConfigureKey} />}
       {!video.source && (
         <Hero
           url={video.url}

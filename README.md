@@ -153,12 +153,17 @@ cd web && npm run dev                  # http://localhost:5173  (CLIPMAKER_API o
 
 `web/dist` is **not committed**: build it with `npm run build`. Without it, `serve` exposes only the API
 (`/api/config`, `/api/probe`, `/api/uploads/{video,srt}`, `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/clips`,
-`/api/jobs/{id}/media/{file}`, `/api/fonts/{file}`).
+`/api/jobs/{id}/media/{file}`, `/api/fonts/{file}`, `/api/settings/openai-key`).
 
 - Jobs run one at a time in a background thread; progress is reported per stage (download, transcribe, select,
   render clip i/n). State is kept in memory and in `output/jobs/<id>/job.json`; finished jobs survive restarts,
   unfinished ones are marked failed. Clips and thumbnails live in `output/jobs/<id>/`.
-- Without `OPENAI_API_KEY`, generation is only accepted when "Momentos específicos" contains explicit ranges
+- The OpenAI API key can be set from the UI (Settings, or the banner shown when it is missing). It is saved to
+  `.clipmaker/settings.json` under the project root (git-ignored, file mode `0600`) and applied to the running
+  server immediately. A saved key takes precedence over `OPENAI_API_KEY` at startup; removing it clears the saved
+  value and the running process's key, and does not restore the environment variable. `GET /api/config` only
+  reports whether a key exists and its last four characters, never the key itself.
+- Without an OpenAI API key, generation is only accepted when "Momentos específicos" contains explicit ranges
   (validated in the UI and the backend).
 - Caption cards are drawn from `captions.preset_catalog()` using the fonts in `assets/fonts/`, served by the backend.
 - Frontend tests: `cd web && npm test` (vitest, pure helpers). Backend tests: `uv run pytest`.

@@ -35,3 +35,8 @@ def test_cli_and_web_defaults_are_anchored(monkeypatch, tmp_path):
     assert args.workdir == tmp_path / "workdir" and args.output == tmp_path / "output"
     s = Settings()
     assert s.workdir == tmp_path / "workdir" and s.output_dir == tmp_path / "output"
+
+
+def test_settings_file_lives_under_root(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPMAKER_HOME", str(tmp_path))
+    assert paths.default_settings_file() == tmp_path / ".clipmaker" / "settings.json"

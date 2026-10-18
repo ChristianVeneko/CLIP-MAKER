@@ -4,6 +4,7 @@ import type {
   Job,
   JobSettings,
   JobSummary,
+  KeyStatus,
   ProbeResult,
   UploadedSrt,
   UploadedVideo,
@@ -81,6 +82,9 @@ export function buildCreateJobBody(source: VideoSource, s: JobSettings) {
 }
 
 export const api = {
+  saveOpenAiKey: (key: string) =>
+    request<KeyStatus>("/api/settings/openai-key", { ...json({ key }), method: "PUT" }),
+  deleteOpenAiKey: () => request<KeyStatus>("/api/settings/openai-key", { method: "DELETE" }),
   config: () => request<AppConfig>("/api/config"),
   probe: (url: string) => request<ProbeResult>("/api/probe", json({ url })),
   uploadVideo: (file: File) => request<UploadedVideo>("/api/uploads/video", fileForm(file)),

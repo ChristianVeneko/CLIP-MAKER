@@ -233,3 +233,64 @@ def test_create_job_rejects_live_stream_url(tmp_path):
     r = client.post("/api/jobs", json={"source": {"type": "url", "url": "https://kick.com/westcol"}})
     assert r.status_code == 422 and "directo" in r.json()["detail"]
 
+
+
+# -- OpenAI key settings ----------------------------------------------------------
+KEY = "sk-test-1234567890abcd"
+
+
+def key_client(tmp_path):
+    settings = Settings(
+        workdir=tmp_path / "work", output_dir=tmp_path / "out", web_dist=None,
+        settings_file=tmp_path / "home" / "settings.json",
+    )  # fmt: skip
+    return TestClient(create_app(settings, Services(runner=fake_runner))), settings
+
+
+def test_save_key_applies_to_env_and_never_leaks(tmp_path):
+    import os
+    import stat
+
+    client, settings = key_client(tmp_path)
+    assert client.get("/api/config").json()["openai_key_present"] is False
+    r = client.put("/api/settings/openai-key", json={"key": f"  {KEY} "})
+    assert r.status_code == 200
+    assert r.json() == {"openai_key_present": True, "openai_key_hint": "…abcd"}
+    assert os.environ["OPENAI_API_KEY"] == KEY
+    assert stat.S_IMODE(settings.settings_file.stat().st_mode) == 0o600
+    cfg = client.get("/api/config")
+    assert cfg.json()["openai_key_present"] is True and cfg.json()["openai_key_hint"] == "…abcd"
+    assert KEY not in cfg.text and KEY not in r.text
+
+
+def test_save_key_rejects_bad_format(tmp_path):
+    client, settings = key_client(tmp_path)
+    for bad in ["", "   ", "not-a-key"]:
+        r = client.put("/api/settings/openai-key", json={"key": bad})
+        assert r.status_code == 400
+        assert bad.strip() == "" or bad not in r.text
+    assert not settings.settings_file.exists()
+
+
+def test_delete_key_clears_file_and_env(tmp_path):
+    import os
+
+    client, settings = key_client(tmp_path)
+    client.put("/api/settings/openai-key", json={"key": KEY})
+    r = client.delete("/api/settings/openai-key")
+    assert r.status_code == 200
+    assert r.json() == {"openai_key_present": False, "openai_key_hint": ""}
+    assert "OPENAI_API_KEY" not in os.environ
+    assert client.get("/api/config").json()["openai_key_present"] is False
+    assert client.delete("/api/settings/openai-key").status_code == 200
+
+
+def test_saved_key_is_loaded_on_startup(tmp_path):
+    import os
+
+    client, settings = key_client(tmp_path)
+    client.put("/api/settings/openai-key", json={"key": KEY})
+    del os.environ["OPENAI_API_KEY"]
+    restarted = TestClient(create_app(settings, Services(runner=fake_runner)))
+    assert os.environ["OPENAI_API_KEY"] == KEY
+    assert restarted.get("/api/config").json()["openai_key_present"] is True

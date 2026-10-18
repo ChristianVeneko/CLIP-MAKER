@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -17,11 +18,12 @@ from pydantic import BaseModel
 
 from ..captions import FONTS_DIR, preset_catalog
 from ..download import probe_url as real_probe_url
-from ..paths import default_output, default_workdir
+from ..paths import default_output, default_settings_file, default_workdir
 from ..options import ASPECT_RATIOS, CLIP_LENGTHS, GENRES, MODEL_DEFAULTS, resolve_model_id
 from ..render import slugify
 from ..selection import LANGUAGE_NAMES
 from ..sources import UnsupportedSource, ensure_supported
+from . import keystore
 from .media import MEDIA_TYPES, make_thumbnail as real_make_thumbnail, safe_media_path
 from .runner import find_upload_video, run_job
 from .schemas import CreateJobRequest, RequestError, build_options
@@ -41,6 +43,7 @@ class Settings:
     workdir: Path = field(default_factory=default_workdir)
     output_dir: Path = field(default_factory=default_output)
     web_dist: Path | None = field(default_factory=default_web_dist)
+    settings_file: Path = field(default_factory=default_settings_file)
 
     @property
     def jobs_dir(self) -> Path:
@@ -66,11 +69,15 @@ class Services:
     probe_file: Callable[[Path], dict] = real_probe_file
     make_thumbnail: Callable[..., None] = real_make_thumbnail
     runner: Callable[[dict, Callable, Path], list[dict]] | None = None
-    has_api_key: Callable[[], bool] = lambda: bool(__import__("os").environ.get("OPENAI_API_KEY"))  # noqa: E731
+    has_api_key: Callable[[], bool] = lambda: bool(os.environ.get(keystore.ENV_VAR))  # noqa: E731
 
 
 class ProbeRequest(BaseModel):
     url: str
+
+
+class ApiKeyRequest(BaseModel):
+    key: str
 
 
 def _clip_views(job: dict) -> list[dict]:
@@ -99,6 +106,7 @@ def _public(job: dict, detail: bool) -> dict:
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     settings = settings or Settings()
     services = services or Services()
+    keystore.apply_saved_key(settings.settings_file)
     store = JobStore(settings.jobs_dir)
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 
@@ -136,6 +144,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         with target.open("wb") as fh:
             shutil.copyfileobj(file.file, fh)
 
+    def key_status() -> dict:
+        present = bool(services.has_api_key())
+        hint = keystore.mask_key(os.environ.get(keystore.ENV_VAR)) if present else ""
+        return {"openai_key_present": present, "openai_key_hint": hint}
+
     # -- config ---------------------------------------------------------------------
     @app.get("/api/config")
     def config() -> dict:
@@ -146,7 +159,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             {"code": code, "name": name} for code, name in LANGUAGE_NAMES.items()
         ]
         return {
-            "openai_key_present": bool(services.has_api_key()),
+            **key_status(),
             "models": {tier: resolve_model_id(tier) for tier in MODEL_DEFAULTS},
             "caption_presets": presets,
             "genres": list(GENRES),
@@ -154,6 +167,22 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             "aspect_ratios": list(ASPECT_RATIOS),
             "languages": languages,
         }
+
+    @app.put("/api/settings/openai-key")
+    def save_openai_key(req: ApiKeyRequest) -> dict:
+        try:
+            key = keystore.validate_key(req.key)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        keystore.write_saved_key(settings.settings_file, key)
+        os.environ[keystore.ENV_VAR] = key
+        return key_status()
+
+    @app.delete("/api/settings/openai-key")
+    def delete_openai_key() -> dict:
+        keystore.clear_saved_key(settings.settings_file)
+        os.environ.pop(keystore.ENV_VAR, None)
+        return key_status()
 
     @app.get("/api/fonts/{name}")
     def font(name: str) -> FileResponse:

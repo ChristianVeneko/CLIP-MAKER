@@ -1,24 +1,34 @@
+import { useState } from "react";
 import { Header } from "./components/Header";
+import { ApiKeyContainer } from "./containers/ApiKeyContainer";
 import { JobContainer } from "./containers/JobContainer";
 import { CreateJobContainer } from "./containers/CreateJobContainer";
 import { useConfig } from "./hooks/useConfig";
 import { useHashRoute } from "./hooks/useHashRoute";
 
 export function App() {
-  const { config, error } = useConfig();
+  const { config, error, reload } = useConfig();
+  const [keyDialogOpen, setKeyDialogOpen] = useState(false);
   const [route, navigate] = useHashRoute();
   return (
     <>
-      <Header onHome={() => navigate({ name: "create" })} />
+      <Header onHome={() => navigate({ name: "create" })} onOpenSettings={() => setKeyDialogOpen(true)} />
       {error && (
         <p className="error-text container" role="alert">
           No se pudo cargar la configuración: {error}
         </p>
       )}
       {config && route.name === "create" && (
-        <CreateJobContainer config={config} onJobCreated={(id) => navigate({ name: "job", id })} />
+        <CreateJobContainer
+          config={config}
+          onJobCreated={(id) => navigate({ name: "job", id })}
+          onConfigureKey={() => setKeyDialogOpen(true)}
+        />
       )}
       {config && route.name === "job" && <JobContainer id={route.id} onBack={() => navigate({ name: "create" })} />}
+      {config && keyDialogOpen && (
+        <ApiKeyContainer config={config} onChanged={reload} onClose={() => setKeyDialogOpen(false)} />
+      )}
       <footer className="page-footer container">ClipMaker · procesamiento local</footer>
     </>
   );

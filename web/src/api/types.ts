@@ -25,8 +25,15 @@ export interface LanguageOption {
   name: string;
 }
 
+export interface KeyStatus {
+  openai_key_present: boolean;
+  openai_key_hint: string;
+}
+
 export interface AppConfig {
   openai_key_present: boolean;
+  /** Masked hint such as “…abcd”; empty when no key is set. The full key is never returned. */
+  openai_key_hint: string;
   models: Record<ModelTier, string>;
   caption_presets: CaptionPreset[];
   genres: string[];

@@ -1,8 +1,9 @@
 interface Props {
   onHome: () => void;
+  onOpenSettings: () => void;
 }
 
-export function Header({ onHome }: Props) {
+export function Header({ onHome, onOpenSettings }: Props) {
   return (
     <header className="header container">
       <button className="brand" onClick={onHome} aria-label="Ir al inicio">
@@ -13,6 +14,11 @@ export function Header({ onHome }: Props) {
         </span>
         ClipMaker
       </button>
+      <div className="header-actions">
+        <button className="btn btn-ghost btn-sm" onClick={onOpenSettings}>
+          Ajustes
+        </button>
+      </div>
     </header>
   );
 }

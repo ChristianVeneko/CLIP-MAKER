@@ -23,3 +23,8 @@ def default_workdir() -> Path:
 
 def default_output() -> Path:
     return project_root() / "output"
+
+
+def default_settings_file() -> Path:
+    """Local, git-ignored settings (holds the OpenAI API key; written with 0600 permissions)."""
+    return project_root() / ".clipmaker" / "settings.json"
