@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -168,3 +169,100 @@ def test_scripts_cache_is_rewritten_when_count_grows(tmp_path):
     run(tmp_path, rec, background="solid", count=2)
     data = json.loads((tmp_path / "job" / "scripts.json").read_text())
     assert len(data["scripts"]) == 2 and len(rec.script_calls) == 2
+
+
+class FakeYouTube:
+    def __init__(self, videos=2, fail=False):
+        self.videos, self.fail = videos, fail
+        self.searches, self.clips = [], []
+
+    def search(self, query):
+        from clipmaker.reels.webmedia import WebVideo
+
+        self.searches.append(query)
+        return [WebVideo(f"{query}-{i}", "t", 300.0) for i in range(self.videos)]
+
+    def clip(self, video, start, length, cache_dir):
+        from clipmaker.reels.webmedia import WebClip
+
+        self.clips.append((video.id, start, length))
+        if self.fail:
+            return None
+        return WebClip(cache_dir / f"{video.id}-{start}.mp4", True, f"{video.url}&t={int(start)}s")
+
+
+class FakeCommons:
+    def __init__(self, per_query=5):
+        self.per_query = per_query
+
+    def search(self, query):
+        from clipmaker.reels.webmedia import WebPhoto
+
+        return [WebPhoto(f"{query}-p{i}", f"https://upload.wikimedia.org/{query}-{i}.jpg",
+                         f"https://commons.wikimedia.org/wiki/File:{query}-{i}.jpg", 2000, 1500)
+                for i in range(self.per_query)]  # fmt: skip
+
+    def download(self, photo, cache_dir):
+        return cache_dir / f"{photo.id}.jpg"
+
+
+def web_script(n):
+    from clipmaker.reels.script import Beat, ReelScript
+
+    return ReelScript(title=f"Reel {n}", hook=FILLER, closing=FILLER, beats=[
+        Beat(text=FILLER, keyword=f"kw{i}", video_query=f"v{n}{i}", photo_query=f"p{n}{i}") for i in range(3)])  # fmt: skip
+
+
+def run_web(tmp_path, youtube, commons, stock=None, count=1):
+    rec = Recorder(stock)
+    deps = rec.deps()
+    deps.scripts = lambda topic, c, language: [web_script(i) for i in range(c)]
+    deps.youtube, deps.commons = youtube, commons
+    results = batch.run_batch(opts(background="web", count=count), tmp_path / "job", tmp_path / "cache", deps,
+                              lambda *a: None)  # fmt: skip
+    return results, rec
+
+
+def test_web_background_mixes_youtube_clips_and_commons_photos(tmp_path):
+    yt = FakeYouTube()
+    results, rec = run_web(tmp_path, yt, FakeCommons())
+    shots = rec.renders[0]["shots"]
+    stills = [s for s in shots if s.still]
+    clips = [s for s in shots if s.path and not s.still]
+    assert stills and clips and not any(s.lavfi for s in shots)
+    assert all(s.fit == "pan" for s in stills) and all(s.fit == "blur" for s in clips)  # landscape YouTube
+    assert sum(s.duration for s in shots) == pytest.approx(32.5)
+    # one section per beat, shots of that beat play consecutive moments of it
+    assert set(yt.searches) == {"v00", "v01", "v02"}
+    starts = [s.start for s in clips if s.path == clips[0].path]
+    assert starts == sorted(starts) and len(set(starts)) == len(starts)
+    assert results[0]["background"] == "web"
+    credits = results[0]["credits"]
+    assert any(c.startswith("https://www.youtube.com/watch?v=") for c in credits)
+    assert any(c.startswith("https://commons.wikimedia.org/wiki/") for c in credits)
+
+
+def test_web_never_reuses_a_section_or_photo_across_reels(tmp_path):
+    yt = FakeYouTube(videos=1)
+    results, rec = run_web(tmp_path, yt, FakeCommons(per_query=1), count=2)
+    assert len(yt.clips) == len(set(yt.clips))
+    photos = [s.path for r in rec.renders for s in r["shots"] if s.still]
+    assert len(photos) == len(set(photos))
+
+
+def test_web_falls_back_to_photos_then_stock_then_gradient(tmp_path):
+    _, rec = run_web(tmp_path / "a", FakeYouTube(fail=True), FakeCommons())
+    assert all(s.still for s in rec.renders[0]["shots"])  # YouTube down: photos fill every shot
+
+    _, rec = run_web(tmp_path / "b", FakeYouTube(fail=True), FakeCommons(per_query=0), stock=FakeStock(per_keyword=10))
+    shots = rec.renders[0]["shots"]
+    assert shots and all(s.path and Path(s.path).stem.startswith("kw") and not s.still for s in shots)
+    assert all(s.fit == "cover" for s in shots)  # Pexels footage is already vertical
+
+    _, rec = run_web(tmp_path / "c", FakeYouTube(fail=True), FakeCommons(per_query=0))
+    assert all(s.lavfi and s.lavfi.startswith("gradients") for s in rec.renders[0]["shots"])
+
+
+def test_web_background_needs_no_api_key(tmp_path):
+    assert opts(background="web").background == "web"
+    assert "web" in batch.BACKGROUNDS

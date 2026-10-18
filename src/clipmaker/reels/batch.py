@@ -6,6 +6,7 @@ so the orchestration is testable without network or ffmpeg.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from collections.abc import Callable
@@ -20,14 +21,14 @@ from ..options import ModelTier
 from ..selection import LANGUAGE_NAMES
 from ..subtitles import Word
 from .render import HEIGHT, WIDTH, ShotSource, background_lavfi
-from .script import ReelScript, spoken_parts, spoken_text, segment_keywords, validate_topic
+from .script import ReelScript, segment_keywords, segment_queries, spoken_parts, spoken_text, validate_topic
 from .stock import StockClip
 from .timeline import plan_shots, segment_spans
 from .tts import DEFAULT_VOICE, VOICES
 
 MAX_COUNT = 10
 TAIL = 0.5  # seconds of breathing room after the last word
-Background = Literal["stock", "uploads", "solid", "gradient"]
+Background = Literal["web", "stock", "uploads", "solid", "gradient"]
 BACKGROUNDS: tuple[str, ...] = Background.__args__  # type: ignore[attr-defined]
 STOCK_MISSING = "PEXELS_API_KEY is not set: use your own clips or a generated background."
 
@@ -86,6 +87,8 @@ class Deps:
     render: Callable[..., None]
     thumbnail: Callable[[Path, Path, float], None]
     stock: object | None = None  # PexelsClient-like: search(keyword) / download(clip, cache_dir)
+    youtube: object | None = None  # YouTubeSource-like: search(query) / clip(video, start, length, cache_dir)
+    commons: object | None = None  # CommonsSource-like: search(query) / download(photo, cache_dir)
 
 
 def output_name(index: int) -> str:
@@ -133,9 +136,13 @@ class _Backgrounds:
         # clips of reels that are already rendered stay reserved; pending reels pick again
         self.ledger = {k: v for k, v in ledger.items() if (job_dir / k).exists()}
         self.candidates: dict[str, list[StockClip]] = {}
+        self.videos: dict[str, list] = {}
+        self.photos: dict[str, list] = {}
         self.rotation = 0
 
-    def pick(self, name: str, shots, keywords: list[str], duration: float) -> tuple[list[ShotSource], list[str]]:
+    def pick(
+        self, name: str, shots, keywords: list[str], duration: float, queries: list[tuple[str, str]] | None = None
+    ) -> tuple[list[ShotSource], list[str]]:
         bg = self.opts.background
         if bg in ("solid", "gradient"):
             return [ShotSource(duration=duration, lavfi=background_lavfi(bg, duration))], []
@@ -144,7 +151,100 @@ class _Backgrounds:
             out = [ShotSource(duration=s.duration, path=clips[(self.rotation + k) % len(clips)]) for k, s in enumerate(shots)]
             self.rotation += len(shots)
             return out, []
+        if bg == "web":
+            return self._web(name, shots, keywords, queries or [])
         return self._stock(name, shots, keywords)
+
+    def _used_elsewhere(self, name: str) -> set[str]:
+        return {cid for reel, ids in self.ledger.items() if reel != name for cid in ids}
+
+    def _web(self, name: str, shots, keywords: list[str], queries: list[tuple[str, str]]):
+        """Per beat: YouTube sections and Commons photos alternate; then Pexels, then the gradient."""
+        used = self._used_elsewhere(name)
+        mine: list[str] = []
+        out: list[ShotSource | None] = [None] * len(shots)
+        credits: list[str] = []
+
+        def credit(url: str) -> None:
+            if url and url not in credits:
+                credits.append(url)
+
+        def photo(query: str, k: int) -> bool:
+            if self.deps.commons is None or not query:
+                return False
+            if query not in self.photos:
+                self.photos[query] = self.deps.commons.search(query)
+            for p in self.photos[query]:
+                if p.id in used:
+                    continue
+                used.add(p.id)
+                path = self.deps.commons.download(p, self.cache_dir)
+                if path is None:
+                    continue
+                mine.append(p.id)
+                out[k] = ShotSource(duration=shots[k].duration, path=str(path), still=True, fit="pan")
+                credit(p.page_url)
+                return True
+            return False
+
+        for seg, group in itertools.groupby(range(len(shots)), key=lambda k: shots[k].segment):
+            idxs = list(group)
+            vq, pq = queries[min(seg, len(queries) - 1)] if queries else ("", "")
+            video_slots = [k for j, k in enumerate(idxs) if j % 2 == 0 or not photo(pq, k)]
+            if not self._web_video(vq, video_slots, shots, out, used, mine, credit):
+                for k in video_slots:
+                    photo(pq, k)
+            for k in idxs:
+                if out[k] is None:
+                    out[k] = self._stock_shot(keywords[min(seg, len(keywords) - 1)], shots[k], used, mine, credit)
+        self.ledger[name] = mine
+        _write_json(self.ledger_path, self.ledger)
+        return out, credits
+
+    def _web_video(self, query: str, slots: list[int], shots, out, used: set[str], mine: list[str], credit) -> bool:
+        """One YouTube section covering ``slots`` (played back to back); False when none could be fetched."""
+        from .webmedia import section_starts
+
+        if not slots or self.deps.youtube is None or not query:
+            return False
+        if query not in self.videos:
+            self.videos[query] = self.deps.youtube.search(query)
+        length = round(sum(shots[k].duration for k in slots) + 0.5, 1)
+        for video in self.videos[query][:3]:
+            for start in section_starts(video, length):
+                key = f"yt-{video.id}@{start:g}"
+                if key in used:
+                    continue
+                used.add(key)
+                clip = self.deps.youtube.clip(video, start, length, self.cache_dir)
+                if clip is None:
+                    break  # this video does not download: try the next one
+                mine.append(key)
+                credit(clip.credit)
+                offset = 0.0
+                for k in slots:
+                    out[k] = ShotSource(duration=shots[k].duration, path=str(clip.path), start=round(offset, 3),
+                                        fit="blur" if clip.landscape else "cover")  # fmt: skip
+                    offset += shots[k].duration
+                return True
+        return False
+
+    def _stock_shot(self, keyword: str, shot, used: set[str], mine: list[str], credit) -> ShotSource:
+        from .stock import match_clips
+
+        clip = None
+        if self.deps.stock is not None:
+            if keyword not in self.candidates:
+                try:
+                    self.candidates[keyword] = self.deps.stock.search(keyword)
+                except (OSError, ValueError):
+                    self.candidates[keyword] = []
+            clip = match_clips([keyword], self.candidates, used)[0]
+        if clip is None:
+            return ShotSource(duration=shot.duration, lavfi=background_lavfi("gradient", shot.duration))
+        mine.append(clip.id)
+        credit(clip.page_url)
+        return ShotSource(duration=shot.duration, path=str(self.deps.stock.download(clip, self.cache_dir)))
 
     def _stock(self, name: str, shots, keywords: list[str]) -> tuple[list[ShotSource], list[str]]:
         from .stock import match_clips
@@ -204,7 +304,7 @@ def run_batch(opts: ReelOptions, job_dir: Path, cache_dir: Path, deps: Deps, rep
         shots = plan_shots(segment_spans(spoken_parts(script), words, duration))
 
         step(0.4, "background footage")
-        sources, credits = backgrounds.pick(out.name, shots, segment_keywords(script), duration)
+        sources, credits = backgrounds.pick(out.name, shots, segment_keywords(script), duration, segment_queries(script))
 
         ass_path = None
         if opts.caption_style != NONE:
@@ -235,13 +335,14 @@ def run_batch(opts: ReelOptions, job_dir: Path, cache_dir: Path, deps: Deps, rep
 
 
 def real_deps(model: str, pexels_api_key: str | None) -> Deps:
-    """Production dependencies (OpenAI, whisper, Pexels, ffmpeg)."""
+    """Production dependencies (OpenAI, whisper, Pexels, YouTube, Wikimedia Commons, ffmpeg)."""
     from ..transcribe import segments_and_words, transcribe_video
     from ..web.media import make_thumbnail
     from .render import render_reel
     from .script import generate_scripts
     from .stock import PexelsClient
     from .tts import synthesize_wav, wav_duration
+    from .webmedia import CommonsSource, YouTubeSource
 
     def transcribe(audio: Path, out_json: Path, language: str) -> list[Word]:
         return segments_and_words(transcribe_video(audio, out_json, language=language))[1]
@@ -251,4 +352,5 @@ def real_deps(model: str, pexels_api_key: str | None) -> Deps:
         synthesize=synthesize_wav, transcribe=transcribe, duration=wav_duration,
         render=render_reel, thumbnail=make_thumbnail,
         stock=PexelsClient(pexels_api_key) if pexels_api_key else None,
+        youtube=YouTubeSource(), commons=CommonsSource(),
     )  # fmt: skip
