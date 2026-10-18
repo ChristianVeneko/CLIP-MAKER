@@ -37,3 +37,6 @@ packages = ["src/clipmaker"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "e2e: end-to-end smoke tests that run ffmpeg (deselect with -m 'not e2e')",
+]
