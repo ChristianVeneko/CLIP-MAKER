@@ -3,8 +3,10 @@ import { Header } from "./components/Header";
 import { ApiKeyContainer } from "./containers/ApiKeyContainer";
 import { JobContainer } from "./containers/JobContainer";
 import { CreateJobContainer } from "./containers/CreateJobContainer";
+import { ReelJobContainer } from "./containers/ReelJobContainer";
+import { ReelsContainer } from "./containers/ReelsContainer";
 import { useConfig } from "./hooks/useConfig";
-import { useHashRoute } from "./hooks/useHashRoute";
+import { routeSection, useHashRoute } from "./hooks/useHashRoute";
 
 export function App() {
   const { config, error, reload } = useConfig();
@@ -12,7 +14,11 @@ export function App() {
   const [route, navigate] = useHashRoute();
   return (
     <>
-      <Header onHome={() => navigate({ name: "create" })} onOpenSettings={() => setKeyDialogOpen(true)} />
+      <Header
+        section={routeSection(route)}
+        onHome={() => navigate({ name: "create" })}
+        onOpenSettings={() => setKeyDialogOpen(true)}
+      />
       {error && (
         <p className="error-text container" role="alert">
           No se pudo cargar la configuración: {error}
@@ -26,6 +32,14 @@ export function App() {
         />
       )}
       {config && route.name === "job" && <JobContainer id={route.id} onBack={() => navigate({ name: "create" })} />}
+      {config && route.name === "reels" && (
+        <ReelsContainer
+          config={config}
+          onCreated={(id) => navigate({ name: "reel", id })}
+          onConfigureKey={() => setKeyDialogOpen(true)}
+        />
+      )}
+      {config && route.name === "reel" && <ReelJobContainer id={route.id} onBack={() => navigate({ name: "reels" })} />}
       {config && keyDialogOpen && (
         <ApiKeyContainer config={config} onChanged={reload} onClose={() => setKeyDialogOpen(false)} />
       )}

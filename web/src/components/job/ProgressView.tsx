@@ -7,16 +7,17 @@ import { StageStepper } from "./StageStepper";
 interface Props {
   job: Job;
   onRetry?: () => void;
+  title?: string;
 }
 
-export function ProgressView({ job, onRetry }: Props) {
+export function ProgressView({ job, onRetry, title = "Generando tus clips" }: Props) {
   const failed = job.status === "failed";
   const elapsed = useElapsed(job.stage, job.status === "running");
   return (
     <section className="panel progress" aria-live="polite">
       <div className="progress-head">
         <div>
-          <h2 className="panel-title">{failed ? "No se pudo generar" : "Generando tus clips"}</h2>
+          <h2 className="panel-title">{failed ? "No se pudo generar" : title}</h2>
           <p className="muted">{job.source.title ?? "Video"}</p>
         </div>
         <span className={`status-pill is-${job.status}`}>{STATUS_LABELS[job.status]}</span>

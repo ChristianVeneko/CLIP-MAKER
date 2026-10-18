@@ -1,0 +1,104 @@
+from types import SimpleNamespace
+
+import pytest
+
+from clipmaker.reels import script as sc
+
+
+def beat(text, keyword="city night"):
+    return sc.Beat(text=text, keyword=keyword)
+
+
+def make_script(words_per_part=14, beats=4, **kw):
+    filler = " ".join(["palabra"] * words_per_part)
+    data = dict(
+        title="Título", hook=filler, closing=filler,
+        beats=[beat(filler, f"keyword {i}") for i in range(beats)],
+    )
+    data.update(kw)
+    return sc.ReelScript(**data)
+
+
+def test_spoken_parts_order_and_estimate():
+    s = make_script(words_per_part=10, beats=3)
+    assert len(sc.spoken_parts(s)) == 5
+    assert sc.word_count(sc.spoken_text(s)) == 50
+    assert sc.estimate_seconds(s) == pytest.approx(50 / sc.WORDS_PER_SECOND)
+
+
+def test_valid_script_has_no_problems():
+    assert sc.script_problems(make_script()) == []  # 84 words ~ 33.6 s
+
+
+@pytest.mark.parametrize("beats", [2, 6])
+def test_beat_count_bounds(beats):
+    problems = sc.script_problems(make_script(words_per_part=80 // (beats + 2), beats=beats))
+    assert any("beats" in p for p in problems)
+
+
+def test_too_short_and_too_long_are_rejected():
+    assert any("short" in p for p in sc.script_problems(make_script(words_per_part=3)))
+    assert any("long" in p for p in sc.script_problems(make_script(words_per_part=40)))
+
+
+def test_empty_fields_and_keywords_are_rejected():
+    assert any("hook" in p for p in sc.script_problems(make_script(hook="  ")))
+    bad = make_script()
+    bad.beats[1].keyword = " "
+    assert any("keyword" in p for p in sc.script_problems(bad))
+
+
+def test_validate_topic():
+    assert sc.validate_topic("  datos   curiosos del  espacio ") == "datos curiosos del espacio"
+    with pytest.raises(ValueError):
+        sc.validate_topic("ab")
+    with pytest.raises(ValueError):
+        sc.validate_topic("x" * (sc.TOPIC_MAX + 1))
+
+
+def test_prompt_mentions_count_language_and_rules():
+    p = sc.build_script_prompt(3, "es")
+    assert "3" in p and "Spanish" in p and "English" in p  # keywords stay in English for stock search
+    assert f"{sc.MIN_BEATS}" in p and f"{sc.MAX_SECONDS}" in p
+
+
+class FakeResponses:
+    def __init__(self, batches):
+        self.batches = list(batches)
+        self.calls = []
+
+    def parse(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(output_parsed=self.batches.pop(0))
+
+
+def fake_client(*batches):
+    return SimpleNamespace(responses=FakeResponses(batches))
+
+
+def test_generate_scripts_keeps_valid_and_retries_for_missing():
+    good, bad = make_script(), make_script(words_per_part=2)
+    client = fake_client(sc.ScriptBatch(scripts=[good, bad]), sc.ScriptBatch(scripts=[good]))
+    out = sc.generate_scripts("tema", 2, "es", model="m", client=client)
+    assert len(out) == 2 and len(client.responses.calls) == 2
+    assert client.responses.calls[0]["model"] == "m"
+    assert client.responses.calls[0]["text_format"] is sc.ScriptBatch
+    assert "tema" in client.responses.calls[0]["input"][1]["content"]
+
+
+def test_generate_scripts_raises_when_still_missing():
+    bad = make_script(words_per_part=2)
+    client = fake_client(sc.ScriptBatch(scripts=[bad]), sc.ScriptBatch(scripts=[bad]))
+    with pytest.raises(RuntimeError, match="valid"):
+        sc.generate_scripts("tema", 1, "es", model="m", client=client)
+
+
+def test_generate_scripts_without_key_is_explicit(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        sc.generate_scripts("tema", 1, "es", model="m")
+
+
+def test_segment_keywords_maps_hook_and_closing_to_neighbour_beats():
+    s = make_script(beats=3)
+    assert sc.segment_keywords(s) == ["keyword 0", "keyword 0", "keyword 1", "keyword 2", "keyword 2"]

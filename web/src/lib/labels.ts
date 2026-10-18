@@ -26,6 +26,29 @@ export const STAGE_LABELS: Record<StageId, string> = {
   transcribe: "Transcripción",
   select: "Selección de momentos",
   render: "Renderizado",
+  script: "Guiones",
+  reels: "Voz, subtítulos y video",
+};
+
+export const BACKGROUND_LABELS: Record<string, { label: string; sub: string }> = {
+  stock: { label: "Videos de stock", sub: "Pexels, según cada idea" },
+  uploads: { label: "Mis clips", sub: "Sube tus propios videos" },
+  gradient: { label: "Degradado", sub: "Fondo generado" },
+  solid: { label: "Color sólido", sub: "Fondo generado" },
+};
+
+export const VOICE_LABELS: Record<string, string> = {
+  alloy: "Alloy",
+  ash: "Ash",
+  ballad: "Ballad",
+  coral: "Coral",
+  echo: "Echo",
+  fable: "Fable",
+  nova: "Nova",
+  onyx: "Onyx",
+  sage: "Sage",
+  shimmer: "Shimmer",
+  verse: "Verse",
 };
 
 export const ASPECT_HINTS: Record<AspectRatio, string> = {

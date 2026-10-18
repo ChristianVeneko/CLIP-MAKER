@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { JobSummary } from "../api/types";
 
-export function useRecentJobs() {
+export function useRecentJobs(load: () => Promise<JobSummary[]> = api.jobs) {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
@@ -11,7 +11,7 @@ export function useRecentJobs() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       try {
-        const list = await api.jobs();
+        const list = await load();
         if (cancelled) return;
         setJobs(list);
         if (list.some((j) => j.status === "queued" || j.status === "running")) timer = setTimeout(tick, 3000);
@@ -24,6 +24,6 @@ export function useRecentJobs() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [nonce]);
+  }, [nonce, load]);
   return { jobs, reload };
 }
