@@ -15,11 +15,11 @@ Branch: `feat/clip-effects-editor` from `main` at `bd61ac9`. Delivery: `ask-on-r
 ## Tasks
 
 - [x] T1 · S1 (local) · inline · fast-forwarded `main` from `fe1da4d` to `bd61ac9`; both local feature branches are ancestors of the new branch.
-- [ ] T2 · S2 · implementation route pending read-only mapping · blocked: required explorer model unavailable.
-- [ ] T3 · S3 · implementation route pending read-only mapping · blocked: required explorer model unavailable.
-- [ ] T4 · S4–S5 · implementation route pending read-only mapping · blocked: required explorer model unavailable.
-- [ ] T5 · S6 · inline · roadmap and tracker started; keep both up to date as features land.
-- [ ] T6 · S1 (remote) · inline · pending verified implementation and authorization for remote destination and credential/session.
+- [x] T2 · S2 · delegated writer in parallel with T3 · `e0fde4f`; all presets rendered independently, default output byte-identical to baseline.
+- [ ] T3 · S3 · delegated writer in parallel with T2 · `e0273fb`; improvement implemented and verified against labeled synthetic cases and cached runtime smoke. Partial: accuracy on human-labeled real dialogue not measured.
+- [x] T4 · S4–S5 · inline after T2 · `953c9d6` and `554755a`; independently verified timing, asset boundaries, failed-edit preservation, and stubbed transcript suggestions. Live provider relevance and interactive browser checks not run.
+- [x] T5 · S6 · inline · local tracker, Engram recovery copy, and Obsidian roadmap updated.
+- [ ] T6 · S1 (remote) · inline · no push; explicitly authorize target and credential/session first.
 
 ## Log
 
@@ -34,3 +34,15 @@ L3 (2026-12-20): `feat/content-studio` was already contained in `feat/reels-web-
 L4 (2026-12-20): The mandated ODD explorer model `gpt-6.1-luna` was rejected by the runtime as unknown. The listed `gpt-6-luna` is a possible substitute only with approval. Source implementation has not started.
 
 L5 (2026-12-20): Base `bd61ac9` passed 656 pytest tests, 43 Vitest tests, and `tsc --noEmit`. The first pytest run had three FFmpeg tooling failures: Homebrew FFmpeg 9.0.1 and ffprobe needed `libx265.216.dylib` while the active x265 4.4 provided `libx265.224.dylib`. The full suite passed with `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/x265/4.2/lib` and `CLIPMAKER_FFMPEG` pointing to the bundled binary, without a system change. These results verify the merged baseline, not the proposed features. The roadmap in Obsidian records the same scope and pending state.
+
+L6 (2026-12-20): “dale guaya con los modelos que quieras usar”. The replacement model `gpt-6-luna` was launched for read-only mapping. This approval covers model choice, not remote credentials or a change to the requested scope.
+
+L7 (2026-12-20): The read-only map confirmed a shared render path for initial generation and edits, and that clip/word times are stored on the source timeline. New overlays should convert to clip-local time only at rendering; clip edits must keep the existing render-before-replace flow. T2 and T3 have independent edit surfaces. T4 extends the renderer and web contract after T2.
+
+L8 (2026-12-20): T2 adds `off`, `podcast`, and `podcast-bold` to job options; `off` preserves the prior look. T3 requires sustained mouth-motion dominance before switching. The labeled synthetic framing test covers turns, pause, and a missing face at a cut. A real cached podcast segment at 204–226 s exercised 132 samples, 90 with multiple faces; it is a runtime smoke test, not an audio/identity accuracy benchmark.
+
+L9 (2026-12-20): T4 adds manual slots and opt-in, transcript-only suggestions, timed preview, bounded local JPEG/PNG normalization, and same-clip asset checks. The real render test uses a partial-VOD offset, checks before/during/after the slot as well as monochrome and retained audio. RED was observed for the missing API, render input, and frontend helper; their focused tests passed after implementation. The aggregate check passed 663 pytest tests, 46 Vitest tests and a production build. The editor unit exceeds the advisory 400-line slice because UI, media safety, persistence, and rendering are one behavior with its tests. Risk: item 2 for image uploads, item 3 for shared settings/rendering, item 6 for speaker accuracy on natural dialogue. RDD is off globally; no native lifecycle was started.
+
+L10 (2026-12-20): Independent verification on `953c9d6` found no reproduced implementation defect. Ordinary edit responses matched baseline; an effects-off captioned MP4 matched byte for byte. Two timed inserts preserved audio under all presets with a nonzero source offset. Rejected and failed edits preserved the previous job/video. Durable rejected-edit probe landed in `554755a`; the full suite then passed 664 pytest tests. S3's real accuracy remains unmeasured; no live OpenAI call or interactive browser test was performed.
+
+L11 (2026-12-20): The CLI differential matched stdout, stderr, exit and video bytes for the default offline render; an explicit podcast preset changed the render, and six unaffected sibling commands rejected the flag identically. The new frontend was built into ignored `web/dist` and the local FastAPI server served its editor bundle in a credential-free smoke test. Obsidian now reflects the implementation and its verification limits. The user's requested destination is still gated on explicit credential authorization; the feature branch has not been pushed.
