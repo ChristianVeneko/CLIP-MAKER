@@ -19,7 +19,7 @@ Branch: `feat/clip-effects-editor` from `main` at `bd61ac9`. Delivery: `ask-on-r
 - [ ] T3 · S3 · delegated writer in parallel with T2 · `e0273fb`; improvement implemented and verified against labeled synthetic cases and cached runtime smoke. Partial: accuracy on human-labeled real dialogue not measured.
 - [x] T4 · S4–S5 · inline after T2 · `953c9d6` and `554755a`; independently verified timing, asset boundaries, failed-edit preservation, and stubbed transcript suggestions. Live provider relevance and interactive browser checks not run.
 - [x] T5 · S6 · inline · local tracker, Engram recovery copy, and Obsidian roadmap updated.
-- [ ] T6 · S1 (remote) · inline · no push; explicitly authorize target and credential/session first.
+- [x] T6 · S1 (remote) · inline · published only `feat/clip-effects-editor` to `ChristianVeneko/CLIP-MAKER`; verified remote commit `dca52ec`. Remote `main` untouched.
 
 ## Log
 
@@ -46,3 +46,5 @@ L9 (2026-12-20): T4 adds manual slots and opt-in, transcript-only suggestions, t
 L10 (2026-12-20): Independent verification on `953c9d6` found no reproduced implementation defect. Ordinary edit responses matched baseline; an effects-off captioned MP4 matched byte for byte. Two timed inserts preserved audio under all presets with a nonzero source offset. Rejected and failed edits preserved the previous job/video. Durable rejected-edit probe landed in `554755a`; the full suite then passed 664 pytest tests. S3's real accuracy remains unmeasured; no live OpenAI call or interactive browser test was performed.
 
 L11 (2026-12-20): The CLI differential matched stdout, stderr, exit and video bytes for the default offline render; an explicit podcast preset changed the render, and six unaffected sibling commands rejected the flag identically. The new frontend was built into ignored `web/dist` and the local FastAPI server served its editor bundle in a credential-free smoke test. Obsidian now reflects the implementation and its verification limits. The user's requested destination is still gated on explicit credential authorization; the feature branch has not been pushed.
+
+L12 (2026-12-20): “si la de christian veneko, dime si ya puedo probar reiniciando la app”. Published the specifically authorized feature ref and verified `dca52ec` on GitHub. No tag, PR, or remote `main` was changed. The local launcher resolves this workspace and reuses the already-built editor bundle after restart.
