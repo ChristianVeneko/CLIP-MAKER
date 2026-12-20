@@ -66,7 +66,7 @@ uv run clipmaker run "https://youtu.be/VIDEO_ID" --genre podcast --max-clips 5 -
 
 # No OpenAI key needed: force explicit ranges as clips
 uv run clipmaker run "https://youtu.be/VIDEO_ID" --moments "10:30-11:15, 25:00-26:10" \
-    --aspect-ratio 1:1 --caption-style think_media --auto-zoom
+    --aspect-ratio 1:1 --caption-style think_media --auto-zoom --clip-effects podcast
 
 # Only look at part of the video (cut before whisper, timestamps stay in source time)
 uv run clipmaker run URL --time-range 10:00-30:00 --language en
@@ -81,6 +81,10 @@ uv run clipmaker select     URL [--genre G] [--clip-length L] [--max-clips N]
 uv run clipmaker render     VIDEO_ID --clips-file f.json --aspect-ratio 9:16
 uv run clipmaker preview-styles VIDEO_ID --at 380     # output/style_previews/<preset>.png
 ```
+
+`--clip-effects` is `off` by default (preserving the original look); choose `podcast` or
+`podcast-bold` for periodic punch-ins, brief monochrome, and red/magenta accents. The web
+generation settings offer the same presets, and they remain active when an existing clip is re-rendered.
 
 ### Supported platforms
 

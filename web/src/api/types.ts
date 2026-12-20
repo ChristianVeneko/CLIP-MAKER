@@ -86,6 +86,7 @@ export interface JobSettings {
   clip_length: string;
   max_clips: number;
   auto_zoom: boolean;
+  clip_effects: "off" | "podcast" | "podcast-bold";
   specific_moments: string;
   /** Selected window in seconds; null means the whole video. */
   time_range: [number, number] | null;

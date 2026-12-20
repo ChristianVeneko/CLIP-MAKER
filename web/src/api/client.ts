@@ -79,6 +79,7 @@ export function buildCreateJobBody(source: VideoSource, s: JobSettings) {
     clip_length: s.clip_length,
     max_clips: s.max_clips,
     auto_zoom: s.auto_zoom,
+    clip_effects: s.clip_effects,
     specific_moments: s.specific_moments,
     time_range: s.time_range,
     aspect_ratio: s.aspect_ratio,

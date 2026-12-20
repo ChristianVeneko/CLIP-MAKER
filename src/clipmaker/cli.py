@@ -45,6 +45,8 @@ def _job_opts(p: argparse.ArgumentParser, render: bool = True, select: bool = Tr
         g.add_argument("--caption-style", choices=sorted([*PRESETS, *ALIASES, "none"]), default="mozi",
                        help="caption preset")  # fmt: skip
         g.add_argument("--auto-zoom", action="store_true", help="subtle eased punch-in on sentence starts")
+        g.add_argument("--clip-effects", choices=["off", "podcast", "podcast-bold"], default="off",
+                       help="effects: off (default), podcast, or podcast-bold")
 
 
 def options_from_args(args: argparse.Namespace) -> JobOptions:
@@ -57,6 +59,7 @@ def options_from_args(args: argparse.Namespace) -> JobOptions:
         "clip_length": g("clip_length", "auto"),
         "max_clips": g("max_clips", 5),
         "auto_zoom": bool(g("auto_zoom", False)),
+        "clip_effects": g("clip_effects", "off"),
         "specific_moments": g("moments", "") or "",
         "time_range": parse_time_range(g("time_range")) if g("time_range") else None,
         "aspect_ratio": g("aspect_ratio", "9:16"),

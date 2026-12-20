@@ -43,6 +43,14 @@ export function SettingsPanel({ config, settings, duration, srtBusy, srtError, o
           />
         </Field>
 
+        <Field label="Efectos del clip" hint="Acercamientos, blanco y negro y acentos de color; se aplican también al volver a renderizar.">
+          <select className="select" value={settings.clip_effects} onChange={(e) => onChange({ clip_effects: e.target.value as JobSettings["clip_effects"] })}>
+            <option value="off">Desactivados</option>
+            <option value="podcast">Podcast</option>
+            <option value="podcast-bold">Podcast intenso</option>
+          </select>
+        </Field>
+
         <Field label="Género" id="genre">
           <select id="genre" className="select" value={settings.genre} onChange={(e) => onChange({ genre: e.target.value })}>
             {config.genres.map((g) => (

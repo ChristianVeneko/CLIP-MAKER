@@ -43,6 +43,7 @@ class CreateJobRequest(BaseModel):
     clip_length: ClipLength = "auto"
     max_clips: int = Field(default=5)
     auto_zoom: bool = False
+    clip_effects: Literal["off", "podcast", "podcast-bold"] = "off"
     specific_moments: str = ""
     time_range: tuple[float, float] | None = None
     aspect_ratio: AspectRatio = "9:16"
@@ -93,7 +94,7 @@ def build_options(
     try:
         return JobOptions(
             selector_model_tier=req.model_tier, genre=req.genre, clip_length=req.clip_length,
-            max_clips=req.max_clips, auto_zoom=req.auto_zoom, specific_moments=req.specific_moments,
+            max_clips=req.max_clips, auto_zoom=req.auto_zoom, clip_effects=req.clip_effects, specific_moments=req.specific_moments,
             time_range=req.time_range, aspect_ratio=req.aspect_ratio, layout=req.layout, language=req.language,
             srt_path=srt_path, caption_style=req.caption_style,
         )  # fmt: skip

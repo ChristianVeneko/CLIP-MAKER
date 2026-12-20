@@ -22,6 +22,7 @@ Genre = Literal[
 ClipLength = Literal["auto", "<30s", "30-60s", "60-90s", "90s-3m"]
 AspectRatio = Literal["9:16", "1:1", "4:5", "16:9"]
 Layout = Literal["auto", "single", "split"]  # vertical (9:16) framing; other ratios ignore it
+ClipEffects = Literal["off", "podcast", "podcast-bold"]
 
 GENRES: tuple[str, ...] = Genre.__args__  # type: ignore[attr-defined]
 CLIP_LENGTHS: tuple[str, ...] = ClipLength.__args__  # type: ignore[attr-defined]
@@ -57,6 +58,7 @@ class JobOptions(BaseModel):
     clip_length: ClipLength = "auto"
     max_clips: int = Field(default=5, ge=1, le=20)
     auto_zoom: bool = False
+    clip_effects: ClipEffects = "off"
     specific_moments: str = ""
     time_range: tuple[float, float] | None = None
     aspect_ratio: AspectRatio = "9:16"

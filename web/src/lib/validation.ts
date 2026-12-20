@@ -10,6 +10,7 @@ export function defaultSettings(): JobSettings {
     clip_length: "auto",
     max_clips: 5,
     auto_zoom: false,
+    clip_effects: "off",
     specific_moments: "",
     time_range: null,
     aspect_ratio: "9:16",

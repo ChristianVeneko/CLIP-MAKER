@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import cropping
+from .clip_effects import effect_filter
 from .captions import FONTS_DIR, build_captions
 from .detection import probe_video, sample_faces
 from .framing import plan_framing, plan_layout
@@ -238,6 +239,13 @@ def _render_one(
             vf = pair if whole else layout_filter(vf, pair, plan.split_ranges)
     else:
         vf = fit_filter(src_w, src_h, out_w, out_h, zoom_expr)
+    effect = effect_filter(options.clip_effects, duration, out_w, out_h)
+    if effect:
+        # Split/layout graphs end in a complete filtergraph expression rather than a simple chain.
+        if ";" in vf:
+            vf += "," + effect
+        else:
+            vf += "," + effect
     ass_text = build_captions(
         words, options.caption_style, out_w, out_h, clip_start=clip.start, clip_end=clip.end,
         center_y=plan.panel_h + plan.divider / 2 if plan is not None else None,
