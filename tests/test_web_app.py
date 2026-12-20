@@ -409,6 +409,27 @@ def test_clip_image_upload_and_edit_use_validated_job_local_assets(tmp_path):
     assert client.get(f"/api/jobs/{jid}").json()["clips"][0]["image_slots"] == []
 
 
+def test_rejected_image_slots_preserve_public_job_state(tmp_path):
+    client, app, jid, calls = make_editor_client(tmp_path)
+    url = f"/api/jobs/{jid}"
+    before = client.get(url).content
+    cases = [
+        [{"start": 10, "end": 11, "image": "../x.jpg"}],
+        [{"start": 10, "end": 12}, {"start": 11, "end": 13}],
+        [{"start": 10, "end": 10.1}],
+        [{"start": 10, "end": 11}] * 7,
+    ]
+    for slots in cases:
+        response = client.post(
+            url + "/clips/1/edit",
+            json={"start": 10, "end": 20, "image_slots": slots},
+        )
+        assert response.status_code == 422
+        app.state.worker.wait_idle()
+        assert client.get(url).content == before
+        assert calls == []
+
+
 def test_edit_clip_rerenders_in_background_and_persists(tmp_path):
     client, app, jid, calls = make_editor_client(tmp_path)
     r = client.post(f"/api/jobs/{jid}/clips/1/edit",
