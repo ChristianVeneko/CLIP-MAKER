@@ -411,6 +411,7 @@ button {
   }
 }
 .editor-preview {
+  position: relative;
   width: 100%;
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -422,6 +423,15 @@ button {
   height: 100%;
   display: block;
   object-fit: contain;
+}
+.editor-image-preview {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 78%;
+  height: 55%;
+  object-fit: contain;
+  pointer-events: none;
 }
 .editor-fields {
   display: grid;
@@ -439,6 +449,33 @@ button {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   margin-bottom: 12px;
+}
+.image-slots {
+  display: grid;
+  gap: 10px;
+}
+.image-slot {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.image-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.image-slot input[type="file"] {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.image-slot-thumb {
+  max-width: 84px;
+  max-height: 64px;
+  border-radius: var(--radius-sm);
 }
 .modal-input:focus,
 .word-input:focus {

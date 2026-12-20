@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from ..clip_images import MAX_IMAGE_SLOTS, ImageSlot
 from ..moments import extract_ranges
 from ..options import CLIP_LENGTH_RANGES, AspectRatio, ClipLength, Genre, JobOptions, Layout, ModelTier
 from ..selection import fits_single_clip
@@ -62,6 +63,7 @@ class ClipEditRequest(BaseModel):
     start: float
     end: float
     words: list[ClipWordEdit] = Field(default_factory=list, max_length=5000)
+    image_slots: list[ImageSlot] | None = Field(default=None, max_length=MAX_IMAGE_SLOTS)
 
     def overrides(self) -> dict[int, str]:
         """Submitted word texts by index (the last one wins for duplicates)."""

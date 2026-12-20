@@ -4,6 +4,7 @@ import type {
   Clip,
   ClipEditBody,
   ClipWordsResponse,
+  ImageSlot,
   Job,
   JobSettings,
   JobSummary,
@@ -110,6 +111,10 @@ export const api = {
     ),
   editClip: (id: string, index: number, body: ClipEditBody) =>
     request<Job>(`/api/jobs/${id}/clips/${index}/edit`, json(body)),
+  uploadClipImage: (id: string, index: number, file: File) =>
+    request<{ image: string }>(`/api/jobs/${id}/clips/${index}/images`, fileForm(file)),
+  suggestClipImages: (id: string, index: number, body: ClipEditBody) =>
+    request<ImageSlot[]>(`/api/jobs/${id}/clips/${index}/image-suggestions`, json(body)),
   reelsConfig: () => request<ReelsConfig>("/api/reels/config"),
   uploadReelClip: (file: File) => request<UploadedReelClip>("/api/reels/uploads/clip", fileForm(file)),
   uploadReelMusic: (file: File) => request<UploadedMusic>("/api/reels/uploads/music", fileForm(file)),

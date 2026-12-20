@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from .clip_images import ImageInsert
+
 VERTICAL = (1080, 1920)
 HORIZONTAL = (1920, 1080)
 
@@ -129,11 +131,20 @@ def build_ffmpeg_command(
     filter_script: str,
     crf: int = 18,
     preset: str = "medium",
+    *,
+    images: list[ImageInsert] | None = None,
 ) -> list[str]:
+    inputs = ["-ss", f"{start:.3f}", "-i", source]
+    for image in images or ():
+        inputs += ["-f", "image2", "-pattern_type", "none", "-i", str(image.path)]
+    if images:
+        filters = ["-filter_complex_threads", "1", "-filter_complex_script", filter_script,
+                   "-map", "[final]", "-map", "0:a:0?"]
+    else:
+        filters = ["-filter_script:v", filter_script]
     return [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-y",
-        "-ss", f"{start:.3f}", "-i", source, "-t", f"{duration:.3f}",
-        "-filter_script:v", filter_script,
+        *inputs, "-t", f"{duration:.3f}", *filters,
         "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-movflags", "+faststart",
@@ -178,6 +189,23 @@ def find_ffmpeg() -> str:
     )
 
 
+def image_overlay_graph(
+    graph: str, images: list[ImageInsert], size: tuple[int, int], captions: str | None,
+) -> str:
+    """Apply static inserts in clip-local, half-open intervals; captions stay above the images."""
+    w, h = (max(2, 2 * int(d * fraction / 2)) for d, fraction in zip(size, (0.78, 0.55), strict=True))
+    stages = [f"[0:v:0]{graph}[clip0]"]
+    for i, image in enumerate(images, start=1):
+        stages.append(f"[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease:"
+                      f"force_divisible_by=2,setsar=1[img{i}]")
+        stages.append(
+            f"[clip{i - 1}][img{i}]overlay=(W-w)/2:(H-h)/2:eof_action=repeat:"
+            f"enable='gte(t,{image.start:.6f})*lt(t,{image.end:.6f})'[clip{i}]"
+        )
+    stages.append(f"[clip{len(images)}]{captions or 'null'}[final]")
+    return ";".join(stages)
+
+
 def render_clip(
     source: Path,
     out_path: Path,
@@ -186,14 +214,21 @@ def render_clip(
     duration: float,
     video_filter: str,
     fonts_dir: Path | None,
+    *,
+    images: list[ImageInsert] | None = None,
+    overlay_size: tuple[int, int] | None = None,
 ) -> None:
     """Run a single ffmpeg pass: seek, crop/scale/zoom, burn subtitles (if any), encode H.264 + AAC."""
-    graph = video_filter
-    if ass_path is not None:
-        graph += "," + subtitle_filter(str(ass_path.resolve()), str(fonts_dir.resolve()) if fonts_dir else None)
+    captions = subtitle_filter(str(ass_path.resolve()), str(fonts_dir.resolve()) if fonts_dir else None) if ass_path else None
+    if images:
+        if overlay_size is None:
+            raise ValueError("Image inserts require an output size")
+        graph = image_overlay_graph(video_filter, images, overlay_size, captions)
+    else:
+        graph = video_filter + (f",{captions}" if captions else "")
     script = out_path.with_suffix(".filter.txt")
     script.write_text(graph, encoding="utf-8")
-    cmd = build_ffmpeg_command(find_ffmpeg(), str(source), str(out_path), start, duration, str(script))
+    cmd = build_ffmpeg_command(find_ffmpeg(), str(source), str(out_path), start, duration, str(script), images=images)
     try:
         subprocess.run(cmd, check=True)
     finally:

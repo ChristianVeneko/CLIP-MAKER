@@ -241,6 +241,17 @@ below the original clip length), and at most 40 characters per word. API:
 (`{"start": 12.5, "end": 41.0, "words": [{"i": 37, "text": "corregida"}]}`). Jobs created before the editor can be
 trimmed right away; their words become editable after that first re-render.
 
+Under **Imágenes de apoyo**, add a slot at the preview position or choose **Sugerir imágenes** to turn
+specific mentions in the current transcript range into timed search prompts (requires the configured
+OpenAI key). For example, a discussion of an Anuel AA concert can suggest a Google Images search for
+that concert. The app does not fetch the results: choose your own JPEG/PNG (up to 8 MB), set its start
+and end in original-video seconds, and save. Filled slots appear over the video, below the captions;
+unfilled slots remain in the editor but never appear in the export. Manual slots work without a key.
+
+On podcast shots with multiple visible faces, auto framing follows sustained mouth activity rather
+than switching on a single motion spike. It tracks faces, not speaker names, and may still be
+uncertain with overlapping speech, occlusion, or a speaker off camera.
+
 ## Architecture
 
 ```

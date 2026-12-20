@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import cropping
+from .clip_images import ImageInsert
 from .clip_effects import effect_filter
 from .captions import FONTS_DIR, build_captions
 from .detection import probe_video, sample_faces
@@ -173,10 +174,13 @@ def render_single_clip(
     options: JobOptions,
     sample_fps: float = 6.0,
     source_offset: float = 0.0,
+    *,
+    image_inserts: list[ImageInsert] | None = None,
 ) -> Path:
     """Render one clip to ``mp4`` (its ``.ass`` is written next to it); used by the clip editor."""
     mp4.parent.mkdir(parents=True, exist_ok=True)
-    _render_one(source, clip, words, mp4, options, _source_geometry(source, options), sample_fps, source_offset)
+    _render_one(source, clip, words, mp4, options, _source_geometry(source, options),
+                sample_fps, source_offset, image_inserts=image_inserts)
     return mp4
 
 
@@ -202,6 +206,7 @@ def _render_one(
     geometry: tuple[int, int, int, bool],
     sample_fps: float,
     source_offset: float,
+    image_inserts: list[ImageInsert] | None = None,
 ) -> None:
     out_w, out_h = options.output_size
     src_w, src_h, crop_w, needs_crop = geometry
@@ -253,9 +258,14 @@ def _render_one(
     )  # fmt: skip
     if ass_text is not None:
         ass.write_text(ass_text, encoding="utf-8")
+    local_images = [
+        ImageInsert(image.path, max(0.0, image.start - clip.start), min(duration, image.end - clip.start))
+        for image in image_inserts or () if image.start < clip.end and image.end > clip.start
+    ]
     render_clip(
         source, mp4, ass if ass_text is not None else None, seek, duration, vf,
         FONTS_DIR if FONTS_DIR.exists() else None,
+        **({"overlay_size": (out_w, out_h), "images": local_images} if local_images else {}),
     )  # fmt: skip
 
 

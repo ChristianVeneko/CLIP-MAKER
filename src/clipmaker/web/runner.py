@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ..clip_images import ImageInsert, ImageSlot, validate_slots
 from ..download import download_video
 from ..detection import probe_video
 from ..editing import (
@@ -22,7 +23,7 @@ from ..options import JobOptions
 from ..pipeline import prepare_transcript, render_clips, render_single_clip, select_clips
 from ..selection import Clip
 from ..transcribe import DEFAULT_WHISPER_MODEL, segments_and_words
-from .media import make_thumbnail
+from .media import clip_image_path, make_thumbnail
 
 
 def find_upload_video(upload_dir: Path) -> Path | None:
@@ -110,6 +111,16 @@ def run_clip_edit(
     start, end = float(request["start"]), float(request["end"])
     original = clip.get("duration") or clip["end"] - clip["start"]
     validate_range(start, end, bounds, max_clip_seconds(options.clip_length, original))
+    raw_slots = request.get("image_slots")
+    inserts = []
+    if raw_slots is not None:
+        for slot in validate_slots([ImageSlot(**raw) for raw in raw_slots], start, end):
+            if slot.image is None:
+                continue
+            path = clip_image_path(job_dir, index, slot.image)
+            if path is None:
+                raise ValueError("Una imagen de este clip ya no está disponible.")
+            inserts.append(ImageInsert(path, slot.start, slot.end))
     overrides = merge_word_edits(
         words, overrides_from_json(clip.get("word_edits")), overrides_from_json(request.get("words")), start, end
     )
@@ -119,7 +130,8 @@ def run_clip_edit(
     temps = [tmp_mp4, tmp_mp4.with_suffix(".jpg"), tmp_mp4.with_suffix(".ass")]
     try:
         report(0.3, "Renderizando el clip")
-        render(video, target, edited_words(words, start, end, overrides), tmp_mp4, options, source_offset=offset)
+        render(video, target, edited_words(words, start, end, overrides), tmp_mp4, options,
+               source_offset=offset, **({"image_inserts": inserts} if inserts else {}))
         report(0.9, "Generando la miniatura")
         thumbnail(tmp_mp4, temps[1], min(1.0, (end - start) / 2))
         if temps[2].exists():
@@ -131,7 +143,10 @@ def run_clip_edit(
     finally:
         for path in temps:
             path.unlink(missing_ok=True)
-    return {"start": start, "end": end, "duration": round(end - start, 2), "word_edits": overrides_to_json(overrides)}
+    fields = {"start": start, "end": end, "duration": round(end - start, 2), "word_edits": overrides_to_json(overrides)}
+    if raw_slots is not None:
+        fields["image_slots"] = raw_slots
+    return fields
 
 
 def run_reel_job(job: dict, report, job_dir: Path, workdir: Path, deps_factory=None) -> list[dict]:

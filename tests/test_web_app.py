@@ -337,6 +337,78 @@ def test_clip_words_endpoint_lists_words_in_range(tmp_path):
     assert client.get(f"/api/jobs/{jid}/clips/9/words").status_code == 404
 
 
+def test_image_suggestions_are_anchored_to_the_requested_transcript(tmp_path):
+    from clipmaker.clip_images import ImageMention
+
+    client, app, jid, _ = make_editor_client(tmp_path)
+
+    def suggest(words, model):
+        assert [(w["i"], w["text"]) for w in words] == [(0, "hola"), (1, "Anuel AA.")]
+        return [
+            ImageMention(word_index=1, query="Anuel AA foto de concierto"),
+            ImageMention(word_index=3, query="Fuera del recorte"),
+        ]
+
+    app.state.services.image_mentions = suggest
+    root = f"/api/jobs/{jid}/clips/1"
+    res = client.post(root + "/image-suggestions",
+                      json={"start": 10, "end": 12, "words": [{"i": 1, "text": "Anuel AA."}]})
+    assert res.status_code == 200, res.text
+    assert res.json() == [{"start": 10.5, "end": 12, "query": "Anuel AA foto de concierto", "image": None}]
+    assert "image_slots" not in client.get(f"/api/jobs/{jid}").json()["clips"][0]
+    app.state.services.has_api_key = lambda: False
+    assert client.post(root + "/image-suggestions", json={"start": 10, "end": 12}).status_code == 409
+
+
+def test_clip_image_upload_and_edit_use_validated_job_local_assets(tmp_path):
+    import cv2
+    import numpy as np
+
+    from clipmaker.render import find_ffmpeg
+
+    try:
+        find_ffmpeg()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    seen = []
+
+    def editor(job, index, request, report, job_dir):
+        seen.append(request)
+        return {"image_slots": request["image_slots"], "start": request["start"], "end": request["end"]}
+
+    client, app, jid, _ = make_editor_client(tmp_path, editor=editor)
+    root = f"/api/jobs/{jid}/clips/1"
+    _, png = cv2.imencode(".png", np.zeros((12, 16, 3), dtype=np.uint8))
+    assert client.post(root + "/images", files={"file": ("fake.png", b"fake", "image/png")}).status_code == 422
+    upload = client.post(root + "/images", files={"file": ("../photo.png", png.tobytes(), "image/png")})
+    assert upload.status_code == 200, upload.text
+    name = upload.json()["image"]
+    assert name.startswith("insert-1-") and name.endswith(".jpg")
+    photo = client.get(f"/api/jobs/{jid}/media/{name}")
+    assert photo.headers["content-type"] == "image/jpeg" and photo.content.startswith(b"\xff\xd8")
+    slot = {"start": 11, "end": 15, "query": "Anuel AA", "image": name}
+    body = {"start": 10, "end": 20, "image_slots": [slot]}
+    for invalid in (
+        [dict(slot, image="../" + name)],
+        [dict(slot, image="01_hello.jpg")],
+        [dict(slot, end=21)],
+        [slot, dict(slot, start=14, end=18)],
+    ):
+        res = client.post(root + "/edit", json=dict(body, image_slots=invalid))
+        assert res.status_code == 422, res.text
+    assert not seen
+    assert client.post(root + "/edit", json=body).status_code == 200
+    app.state.worker.wait_idle()
+    assert seen[0]["image_slots"] == [slot]
+    assert client.get(f"/api/jobs/{jid}").json()["clips"][0]["image_slots"] == [slot]
+    assert client.post(root + "/edit", json={"start": 13, "end": 20}).status_code == 200
+    app.state.worker.wait_idle()
+    assert seen[1]["image_slots"] == [dict(slot, start=13)]
+    assert client.post(root + "/edit", json=dict(body, image_slots=[])).status_code == 200
+    app.state.worker.wait_idle()
+    assert client.get(f"/api/jobs/{jid}").json()["clips"][0]["image_slots"] == []
+
+
 def test_edit_clip_rerenders_in_background_and_persists(tmp_path):
     client, app, jid, calls = make_editor_client(tmp_path)
     r = client.post(f"/api/jobs/{jid}/clips/1/edit",

@@ -108,6 +108,7 @@ export interface Stage {
 
 export interface Clip {
   index: number;
+  image_slots?: ImageSlot[];
   title: string;
   score: number;
   hook: string;
@@ -160,6 +161,15 @@ export interface ClipEditBody {
   start: number;
   end: number;
   words: { i: number; text: string }[];
+  image_slots?: ImageSlot[];
+}
+
+/** Image timing uses seconds on the original source, just like clip and word timing. */
+export interface ImageSlot {
+  start: number;
+  end: number;
+  query: string;
+  image: string | null;
 }
 
 export interface JobSummary {

@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
+import type { ComponentProps } from "react";
 import type { AspectRatio, Clip, ClipEditLimits, ClipWord } from "../../api/types";
 import { formatClock, formatDuration } from "../../lib/time";
 import { RangeSlider } from "../settings/RangeSlider";
+import { ClipImageSlots } from "./ClipImageSlots";
 
 interface Props {
   clip: Clip;
@@ -18,6 +20,10 @@ interface Props {
   drafts: Record<number, string>;
   onWordChange: (i: number, text: string) => void;
   rangeError: string | null;
+  previewImage: string | null;
+  onPreviewTime: (time: number) => void;
+  images: Omit<ComponentProps<typeof ClipImageSlots>, "onSeek">;
+  imageSaveBlocked: boolean;
   submitting: boolean;
   submitError: string | null;
   onSubmit: () => void;
@@ -28,6 +34,7 @@ const MAX_WORD_CHARS = 40;
 
 export function ClipEditor(p: Props) {
   const startRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   useEffect(() => startRef.current?.focus(), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -54,23 +61,26 @@ export function ClipEditor(p: Props) {
         }}
       >
         <h2 id="editor-title">Editar clip: {p.clip.title}</h2>
-        <p className="modal-status">Recorta el clip y corrige los subtítulos; solo se vuelve a renderizar este clip.</p>
+        <p className="modal-status">Recorta, corrige los subtítulos y agrega imágenes. Solo se vuelve a renderizar este clip.</p>
 
         <div className="editor-body">
           <div className="editor-preview" style={{ aspectRatio: p.aspect.replace(":", " / ") }}>
             <video
+              ref={videoRef}
               key={p.clip.video_url}
               src={p.clip.video_url}
               poster={p.clip.thumbnail_url}
               controls
               preload="metadata"
               playsInline
+              onTimeUpdate={(e) => p.onPreviewTime(e.currentTarget.currentTime)}
               aria-label="Vista previa del clip actual"
             />
+            {p.previewImage && <img className="editor-image-preview" src={p.previewImage} alt="Vista previa de imagen de apoyo" />}
           </div>
 
           <div className="editor-fields">
-            <fieldset className="editor-group">
+            <fieldset className="editor-group" disabled={p.images.pending}>
               <legend className="modal-label">Recorte</legend>
               <div className="editor-times">
                 <div>
@@ -128,7 +138,7 @@ export function ClipEditor(p: Props) {
               )}
             </fieldset>
 
-            <fieldset className="editor-group">
+            <fieldset className="editor-group" disabled={p.images.pending}>
               <legend className="modal-label">Subtítulos</legend>
               {p.wordsLoading && <p className="muted" role="status">Cargando palabras…</p>}
               {p.wordsError && (
@@ -167,6 +177,12 @@ export function ClipEditor(p: Props) {
               )}
               <p className="modal-hint">Deja una palabra vacía para ocultarla. Los tiempos de cada palabra se conservan.</p>
             </fieldset>
+            <ClipImageSlots {...p.images} onSeek={(at) => {
+              const video = videoRef.current;
+              if (video && Number.isFinite(at) && Number.isFinite(video.duration)) {
+                video.currentTime = Math.max(0, Math.min(at - p.clip.start, video.duration));
+              }
+            }} />
           </div>
         </div>
 
@@ -180,7 +196,7 @@ export function ClipEditor(p: Props) {
           <button type="button" className="btn" onClick={p.onClose} disabled={p.submitting}>
             Cancelar
           </button>
-          <button type="submit" className="btn btn-primary" disabled={p.submitting || !!p.rangeError}>
+          <button type="submit" className="btn btn-primary" disabled={p.submitting || !!p.rangeError || p.imageSaveBlocked}>
             {p.submitting ? "Enviando…" : "Guardar y re-renderizar"}
           </button>
         </div>

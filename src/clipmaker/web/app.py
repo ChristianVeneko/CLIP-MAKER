@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..captions import FONTS_DIR, preset_catalog
+from ..clip_images import ImageMention, ImageSlot, request_image_mentions, suggested_slots, trim_slots, validate_slots
 from ..download import probe_url as real_probe_url
 from ..editing import (
     MIN_CLIP_SECONDS,
@@ -40,7 +41,9 @@ from ..render import slugify
 from ..selection import LANGUAGE_NAMES
 from ..sources import UnsupportedSource, ensure_supported
 from . import keystore
-from .media import MEDIA_TYPES, make_thumbnail as real_make_thumbnail, safe_media_path
+from .errors import friendly_error
+from .media import MAX_INSERT_BYTES, MEDIA_TYPES, clip_image_path, normalize_clip_image, safe_media_path
+from .media import make_thumbnail as real_make_thumbnail
 from .runner import find_upload_video, run_clip_edit, run_job, run_reel_job
 from .schemas import ClipEditRequest, CreateJobRequest, CreateReelRequest, RequestError, build_options, build_reel_options
 from .store import ID_RE, JobStore, new_id
@@ -94,6 +97,7 @@ class Services:
     reels_runner: Callable[[dict, Callable, Path], list[dict]] | None = None
     has_api_key: Callable[[], bool] = lambda: bool(os.environ.get(keystore.ENV_VAR))  # noqa: E731
     has_pexels_key: Callable[[], bool] = lambda: pexels_key() is not None  # noqa: E731
+    image_mentions: Callable[[list[dict], str], list[ImageMention]] = request_image_mentions
 
 
 class ProbeRequest(BaseModel):
@@ -121,6 +125,8 @@ def _clip_views(job: dict) -> list[dict]:
         )  # fmt: skip
         if "credits" in c:  # reels: Pexels attribution links
             out[-1]["credits"] = c["credits"]
+        if "image_slots" in c:
+            out[-1]["image_slots"] = c["image_slots"]
     return out
 
 
@@ -436,18 +442,74 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             raise HTTPException(409, "Este clip ya se está editando; espera a que termine.")
         words, bounds, max_seconds, available = edit_context(job, clip)
         submitted = req.overrides()
+        slots = req.image_slots
         try:
             validate_range(req.start, req.end, bounds, max_seconds)
             if submitted and not available:
                 raise EditError("Los subtítulos de este clip aún no se pueden editar: guarda primero el recorte.")
             merge_word_edits(words, overrides_from_json(clip.get("word_edits")), submitted, req.start, req.end)
+            if slots is None and "image_slots" in clip:
+                slots = trim_slots([ImageSlot(**slot) for slot in clip["image_slots"]], req.start, req.end)
+            if slots is not None:
+                slots = validate_slots(slots, req.start, req.end)
+                job_dir = store.job_dir(job["id"])
+                if any(slot.image is not None and clip_image_path(job_dir, index, slot.image) is None for slot in slots):
+                    raise EditError("Una imagen no pertenece a este clip o ya no está disponible.")
         except EditError as exc:
             raise HTTPException(422, str(exc)) from exc
         request = {"start": req.start, "end": req.end, "words": overrides_to_json(submitted)}
+        if slots is not None:
+            request["image_slots"] = [slot.model_dump() for slot in slots]
         if not store.begin_clip_edit(job["id"], index, request):
             raise HTTPException(409, "Este clip ya se está editando; espera a que termine.")
         worker.submit_clip_edit(job["id"], index)
         return _public(store.get(job["id"]), detail=True)
+
+    def image_edit_context(job_id: str, index: int) -> tuple[dict, dict]:
+        job = get_job(job_id)
+        if job["status"] != "done" or job.get("kind", "clips") != "clips":
+            raise HTTPException(409, "Solo se pueden agregar imágenes a clips terminados.")
+        return job, get_clip(job, index)
+
+    @app.post("/api/jobs/{job_id}/clips/{index}/images")
+    def upload_clip_image(job_id: str, index: int, file: UploadFile = File(...)) -> dict:
+        image_edit_context(job_id, index)
+        data = file.file.read(MAX_INSERT_BYTES + 1)
+        if len(data) > MAX_INSERT_BYTES:
+            raise HTTPException(413, "El archivo supera los 8 MB.")
+        try:
+            jpeg = normalize_clip_image(data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        name = f"insert-{index}-{new_id()}.jpg"
+        with (store.job_dir(job_id) / name).open("xb") as fh:
+            fh.write(jpeg)
+        return {"image": name}
+
+    @app.post("/api/jobs/{job_id}/clips/{index}/image-suggestions")
+    def clip_image_suggestions(job_id: str, index: int, req: ClipEditRequest) -> list[ImageSlot]:
+        job, clip = image_edit_context(job_id, index)
+        if not services.has_api_key():
+            raise HTTPException(409, "Configura OpenAI para sugerir imágenes o agrega un espacio manualmente.")
+        words, bounds, max_seconds, available = edit_context(job, clip)
+        try:
+            validate_range(req.start, req.end, bounds, max_seconds)
+            if not available:
+                raise EditError("Guarda primero el recorte para cargar su transcripción.")
+            overrides = merge_word_edits(
+                words, overrides_from_json(clip.get("word_edits")), req.overrides(), req.start, req.end,
+            )
+        except EditError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        view = [word for word in clip_word_views(words, req.start, req.end, overrides) if word["text"].strip()][:2000]
+        if not view:
+            return []
+        try:
+            model = resolve_model_id(JobOptions(**job["options"]).selector_model_tier)
+            mentions = services.image_mentions(view, model)
+        except Exception as exc:
+            raise HTTPException(502, friendly_error(exc) or "No se pudieron sugerir imágenes. Inténtalo de nuevo.") from exc
+        return suggested_slots(mentions, view, req.start, req.end)
 
     @app.get("/api/jobs/{job_id}/clips")
     def job_clips(job_id: str) -> list[dict]:
