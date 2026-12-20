@@ -131,6 +131,17 @@ class TestChooseSpeakers:
         out = choose_speakers([{0, 1}] * n, e, self.dt, min_hold=0.5, margin=1.3)
         assert len(set(out)) == 1
 
+    def test_one_motion_spike_does_not_switch_but_coherent_talker_does(self):
+        n = 24
+        # The scene has been stable long enough to satisfy min_hold. A single mouth/pose
+        # spike is not evidence of a speaker turn; a sustained turn is.
+        left = [0.4] * 8 + [0.0] * 16
+        right = [0.0] * 8 + [0.8] + [0.0] * 3 + [0.5] * 12
+        out = choose_speakers([{0, 1}] * n, energies(t0=left, t1=right), self.dt,
+                              min_hold=0.5, challenger_hold=0.75)
+        assert out[8:12] == [0] * 4
+        assert out[-1] == 1
+
     def test_forced_switch_when_current_track_disappears(self):
         n = 20
         e = energies(t0=[0.5] * n, t1=[0.1] * n)

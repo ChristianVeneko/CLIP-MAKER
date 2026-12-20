@@ -52,6 +52,33 @@ def test_speaker_switch_produces_hard_cut_at_the_switch():
     assert 4.9 <= jump_time <= 7.0
 
 
+def test_labeled_turn_pause_and_cut_reacquires_active_speaker():
+    # Deterministic synthetic evidence: L talks, both pause, R takes over, then R
+    # disappears at a shot cut and L is immediately the only track to frame.
+    fps = 6.0
+    n = 48
+    samples = []
+    for i in range(n):
+        if i < 12:
+            talker = "L"
+        elif i < 18:
+            talker = None
+        else:
+            talker = "R"
+        left = patch(i) if talker == "L" else STILL
+        right = patch(100 + i) if talker == "R" else STILL
+        # R exits at the cut; L is the only visible face after it.
+        samples.append([f(480, left)] if i >= 36 else [f(480, left), f(1440, right)])
+    times = [i / fps for i in range(n)]
+    kps, info = plan_framing(times, samples, src_w=1920, crop_w=606,
+                             duration=n / fps, sample_fps=fps)
+    left_x, right_x = 480 - 303, 1440 - 303
+    assert info["backend"] == "speaker"
+    assert abs(interpolate(kps, 1.0) - left_x) < 25
+    assert abs(interpolate(kps, 4.5) - right_x) < 25
+    assert abs(interpolate(kps, 6.5) - left_x) < 25
+
+
 def test_no_faces_centres_the_crop():
     times = [i / 6 for i in range(12)]
     kps, info = plan_framing(times, [[] for _ in times], src_w=1920, crop_w=606, duration=2.0, sample_fps=6.0)

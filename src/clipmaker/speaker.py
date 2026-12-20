@@ -125,6 +125,7 @@ def choose_speakers(
     margin: float = 1.3,
     min_energy: float = 0.01,
     areas: dict[int, list[float]] | None = None,
+    challenger_hold: float = 0.5,
 ) -> list[int | None]:
     """Pick the active speaker (a track id) per sample with hysteresis.
 
@@ -148,23 +149,36 @@ def choose_speakers(
     out: list[int | None] = []
     current: int | None = None
     last_switch = 0
+    challenger: int | None = None
+    challenger_since = 0
     for i, ids in enumerate(present):
         if not ids:
             out.append(None)
+            challenger = None
             continue
         if current is None or current not in ids:
             current = best(ids, i)
             last_switch = i
+            challenger = None
         else:
             cand = max(ids, key=lambda t: (e(t, i), -t))
             if (
                 cand != current
                 and e(cand, i) >= min_energy
                 and e(cand, i) > margin * e(current, i)
-                and (i - last_switch) * dt >= min_hold
             ):
-                current = cand
-                last_switch = i
+                if cand != challenger:
+                    challenger = cand
+                    challenger_since = i
+                if (
+                    (i - last_switch) * dt >= min_hold
+                    and (i - challenger_since) * dt >= challenger_hold
+                ):
+                    current = cand
+                    last_switch = i
+                    challenger = None
+            else:
+                challenger = None
         out.append(current)
     return out
 
